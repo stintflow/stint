@@ -1,0 +1,43 @@
+package io.stintflow.cli.analysis;
+
+import java.util.Map;
+
+/** One short sentence per rule on what to do about it (SDD 4.3, RF2), so an agent does not have to guess. */
+public final class FixHints {
+
+    private static final Map<String, String> HINTS = Map.ofEntries(
+            Map.entry("emit-without-consumer", "Add a definition that listens to the fact, or list the type with --external "
+                    + "if code outside these files consumes it."),
+            Map.entry("listen-without-producer", "Add the emit that publishes this type, or list the type with --external "
+                    + "if it is published from outside these files."),
+            Map.entry("start-without-producer", "Add the emit that publishes this type, or list the type with --external."),
+            Map.entry("reserved-type", "Rename the type: the prefixes io.stintflow.task., timer, schedule, instance and "
+                    + "review belong to the engine."),
+            Map.entry("event-cycle", "Break the loop, or confirm it ends: a definition that republishes what starts it "
+                    + "runs forever."),
+            Map.entry("dynamic-emit-type", "Write the type literally so the contract can promise it."),
+            Map.entry("duplicate-definition", "Give each definition its own namespace, name and version."),
+            Map.entry("unpublished-type", "Add the type to the contract's publishes, or stop emitting it."),
+            Map.entry("unemitted-type", "Remove the type from publishes, or add the definition that emits it."),
+            Map.entry("undeclared-consume", "Add the type to the contract's consumes, or stop listening to it."),
+            Map.entry("unused-consume", "Remove the type from consumes, or add the definition that listens to it."),
+            Map.entry("wrong-producer", "Fix producedBy so it names a definition that emits the type."),
+            Map.entry("wrong-consumer", "Fix consumedBy so it names a definition that listens to the type."),
+            Map.entry("unknown-participant", "Add the definition, or remove the participant from the contract."),
+            Map.entry("missing-participant", "Add the definition to the contract's participants."),
+            Map.entry("correlation-outside-schema", "Correlate on a property the schema declares, or add it to the schema."),
+            Map.entry("correlation-unchecked", "Use a plain .data path in correlate.from so it can be checked."),
+            Map.entry("schema-differs", "Make the definition's schema file say what the contract's says."),
+            Map.entry("participant-without-example", "Add an example for the participant under tests.examples."),
+            Map.entry("agent-without-tests", "Add an example or an acceptance test for the agent: write the failing test first."),
+            Map.entry("assertion-outside-schema", "Assert only on fields the fact's schema declares, or add the field to it."),
+            Map.entry("test-unknown-participant", "Name a participant the contract declares."),
+            Map.entry("invalid-contract", "Fix the key the message names; a contract that does not load is refused whole."));
+
+    private FixHints() {
+    }
+
+    public static String of(String rule) {
+        return HINTS.getOrDefault(rule, "Read the message, fix the definition at the line shown, and run stint lint again.");
+    }
+}

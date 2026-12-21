@@ -32,7 +32,8 @@ final class Report {
                         .put("file", d.file())
                         .put("line", d.line())
                         .put("column", d.column())
-                        .put("message", d.message());
+                        .put("message", d.message())
+                        .put("fixHint", io.stintflow.cli.analysis.FixHints.of(d.rule()));
             }
             report.put("errors", errors);
             report.put("warnings", warnings);
