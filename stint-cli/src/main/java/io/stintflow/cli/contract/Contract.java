@@ -32,7 +32,17 @@ import io.stintflow.spi.wire.StintEvents;
  */
 public record Contract(String file, String domain, String version, Map<String, Fact> publishes,
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
-        Map<String, Integer> lines, Tests tests) {
+        Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes) {
+
+    /**
+     * The tools of a participant (SDD 4.5). {@code inline} are fast ones inside the participant ({@code read},
+     * {@code write(glob)}, {@code shell(prefix)}, {@code url(pattern)}, {@code mcp:name}); {@code tasks} are steps of
+     * the engine, never handed to the agent as tools.
+     */
+    public record Tools(List<String> inline, List<String> tasks) {
+
+        public static final Tools NONE = new Tools(List.of(), List.of());
+    }
 
     /**
      * The tests a contract declares (SDD 4.10). {@code given} is the content of the file the contract points at, read
@@ -99,7 +109,7 @@ public record Contract(String file, String domain, String version, Map<String, F
         private static final Pattern VERSION = Pattern.compile("\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}");
         private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9._-]{0,62}");
         private static final Set<String> ROOT = Set.of("choreography", "domain", "version", "publishes", "consumes",
-                "participants", "models", "checkpoints", "tests");
+                "participants", "models", "checkpoints", "tests", "scopes");
         private static final Set<String> KINDS = Set.of("workflow", "agent", "resident");
         private static final Set<String> ON_TIMEOUT = Set.of("deny", "escalate", "abort");
         private static final YAMLMapper YAML = new YAMLMapper();
@@ -132,11 +142,13 @@ public record Contract(String file, String domain, String version, Map<String, F
             ObjectNode canonical = root.deepCopy();
             Map<String, Fact> publishes = facts(root, canonical, "publishes", "producedBy", false);
             Map<String, Fact> consumes = facts(root, canonical, "consumes", "consumedBy", true);
-            Map<String, String> participants = participants(root);
+            Map<String, Tools> tools = new LinkedHashMap<>();
+            Map<String, String> participants = participants(root, tools);
+            Map<String, JsonNode> scopes = scopes(root);
             checkpoints(root);
             models(root);
             Tests tests = tests(root, canonical);
-            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests);
+            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes);
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -236,20 +248,76 @@ public record Contract(String file, String domain, String version, Map<String, F
             return schema;
         }
 
-        private Map<String, String> participants(JsonNode root) {
+        private Map<String, String> participants(JsonNode root, Map<String, Tools> tools) {
             Map<String, String> participants = new LinkedHashMap<>();
             List<JsonNode> items = list(root, "participants");
             for (int i = 0; i < items.size(); i++) {
                 String pointer = "/participants/" + i;
-                object(items.get(i), pointer, Set.of("id", "kind"));
+                object(items.get(i), pointer, Set.of("id", "kind", "tools"));
                 String id = items.get(i).path("id").asText("");
                 String kind = items.get(i).path("kind").asText("");
                 if (id.isBlank() || !KINDS.contains(kind) || participants.put(id, kind) != null) {
                     throw invalid(pointer, where(pointer), "a unique id and a kind (workflow, agent, resident)");
                 }
                 lines.put("participant " + id, line(pointer));
+                if (items.get(i).has("tools")) {
+                    tools.put(id, tools(items.get(i).get("tools"), pointer + "/tools"));
+                }
             }
             return participants;
+        }
+
+        /** SDD 4.5: the shape is checked here; whether a tool is in the vocabulary is the verifier's rule. */
+        private Tools tools(JsonNode node, String pointer) {
+            object(node, pointer, Set.of("inline", "tasks"));
+            List<String> inline = new ArrayList<>();
+            List<String> tasks = new ArrayList<>();
+            for (String key : List.of("inline", "tasks")) {
+                JsonNode list = node.path(key);
+                if (list.isMissingNode()) {
+                    continue;
+                }
+                if (!list.isArray()) {
+                    throw invalid(pointer + "/" + key, where(pointer + "/" + key), "a list is expected");
+                }
+                for (int i = 0; i < list.size(); i++) {
+                    JsonNode item = list.get(i);
+                    String at = pointer + "/" + key + "/" + i;
+                    if (item.isTextual()) {
+                        (key.equals("inline") ? inline : tasks).add(item.asText());
+                    } else if (key.equals("inline") && item.isObject() && item.size() == 1
+                            && item.path("mcp").isTextual()) {
+                        inline.add("mcp:" + item.get("mcp").asText());
+                    } else {
+                        throw invalid(at, where(at), "a tool as text (or {mcp: name}) is expected");
+                    }
+                }
+            }
+            return new Tools(inline, tasks);
+        }
+
+        /** SDD 4.5, RF3: the scope of each task, read by the handler; the keys are checked against the tasks by verify. */
+        private Map<String, JsonNode> scopes(JsonNode root) {
+            Map<String, JsonNode> scopes = new TreeMap<>();
+            JsonNode node = root.path("scopes");
+            if (node.isMissingNode()) {
+                return scopes;
+            }
+            object(node, "/scopes", Set.copyOf(iterable(node.fieldNames())));
+            node.fields().forEachRemaining(entry -> {
+                if (!entry.getValue().isObject()) {
+                    throw invalid("/scopes/" + entry.getKey(), where("/scopes/" + entry.getKey()), "an object is expected");
+                }
+                scopes.put(entry.getKey(), entry.getValue());
+                lines.put("scope " + entry.getKey(), line("/scopes/" + entry.getKey()));
+            });
+            return scopes;
+        }
+
+        private static List<String> iterable(java.util.Iterator<String> names) {
+            List<String> out = new ArrayList<>();
+            names.forEachRemaining(out::add);
+            return out;
         }
 
         /** Every human point says how long it waits and what happens then (SDD 4.2, wave 4 adjustment). */

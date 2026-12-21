@@ -36,6 +36,7 @@ public final class ContractDiff {
         diff.facts(before.publishes(), after.publishes(), "publishes", true);
         diff.facts(before.consumes(), after.consumes(), "consumes", false);
         diff.tests(before.tests(), after.tests());
+        diff.tools(before, after);
         return diff.changes;
     }
 
@@ -45,6 +46,25 @@ public final class ContractDiff {
 
     private void review(String path, String message) {
         changes.add(new Change(Kind.REVIEW, path, message));
+    }
+
+    /** SDD 4.5: a participant that can do more, or a task whose scope changed, needs a reviewer; doing less does not. */
+    private void tools(Contract before, Contract after) {
+        after.tools().forEach((id, now) -> {
+            Contract.Tools old = before.tools().getOrDefault(id, Contract.Tools.NONE);
+            now.inline().stream().filter(t -> !old.inline().contains(t))
+                    .forEach(t -> review("participants." + id + ".tools", "the inline tool " + t + " was added"));
+            now.tasks().stream().filter(t -> !old.tasks().contains(t))
+                    .forEach(t -> review("participants." + id + ".tools", "the task " + t + " was added"));
+        });
+        after.scopes().forEach((task, scope) -> {
+            JsonNode old = before.scopes().get(task);
+            if (old == null) {
+                review("scopes." + task, "the scope is new");
+            } else if (!old.equals(scope)) {
+                review("scopes." + task, "the scope changed");
+            }
+        });
     }
 
     /** Removing a test, or loosening what it asserts, needs a reviewer; adding one never does. */

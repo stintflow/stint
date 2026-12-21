@@ -32,6 +32,12 @@ public final class FixHints {
             Map.entry("agent-without-tests", "Add an example or an acceptance test for the agent: write the failing test first."),
             Map.entry("assertion-outside-schema", "Assert only on fields the fact's schema declares, or add the field to it."),
             Map.entry("test-unknown-participant", "Name a participant the contract declares."),
+            Map.entry("tool-unknown", "Use one of read, write(glob), shell(prefix), url(pattern) or mcp: name."),
+            Map.entry("inline-tool-outside-agent", "Move the tool to tasks: a workflow runs steps, not inline tools."),
+            Map.entry("scope-without-task", "Add the task to a participant's tools.tasks, or remove the scope."),
+            Map.entry("tools-wider-than-produces", "Narrow the globs and prefixes to what the participant produces."),
+            Map.entry("inline-tool-external-effect", "Move it to tools.tasks so the engine runs it with retry, "
+                    + "approval and compensation."),
             Map.entry("invalid-contract", "Fix the key the message names; a contract that does not load is refused whole."));
 
     private FixHints() {

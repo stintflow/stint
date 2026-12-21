@@ -57,6 +57,25 @@ public final class PublishHandler implements TaskHandler {
         this.allowedSpace = allowedSpace;
     }
 
+    /**
+     * SDD 4.5, RF3: the allowed space is the contract's {@code scopes.<task>.space}, not the worker's configuration.
+     * A contract that cannot be read, or has no such scope, refuses to build the handler (fail closed).
+     */
+    public static PublishHandler fromContract(PagePublisher publisher, BlobStore blobs, java.nio.file.Path contract,
+            String task) {
+        JsonNode space;
+        try {
+            space = new com.fasterxml.jackson.dataformat.yaml.YAMLMapper().readTree(java.nio.file.Files.readAllBytes(contract))
+                    .path("scopes").path(task).path("space");
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("The contract " + contract + " cannot be read: " + e.getMessage(), e);
+        }
+        if (!space.isTextual() || space.asText().isBlank()) {
+            throw new IllegalArgumentException("The contract " + contract + " has no scopes." + task + ".space");
+        }
+        return new PublishHandler(publisher, blobs, space.asText());
+    }
+
     @Override
     public CompletionStage<JsonNode> execute(TaskContext ctx) {
         JsonNode input = ctx.input();

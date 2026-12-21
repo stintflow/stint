@@ -88,6 +88,7 @@ public final class ContractVerifier {
             listed(fact, "consumes", consumed, "consumer");
         }
         tests();
+        tools();
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
                 atContract("unknown-participant", Diagnostic.Severity.ERROR, "participant " + id,
@@ -130,6 +131,53 @@ public final class ContractVerifier {
                         acceptance.participant() + " is not a participant of the contract");
             }
         }
+    }
+
+    private static final Pattern TOOL = Pattern.compile("read|(write|shell|url)\\(.+\\)|mcp:.+");
+    private static final List<String> EXTERNAL = List.of("git push", "curl", "wget", "gh ", "aws ", "kubectl", "scp",
+            "ssh", "docker push", "npm publish", "mvn deploy");
+
+    /** SDD 4.5, RF4: the tools a participant declares, against what it produces and what the engine should run. */
+    private void tools() {
+        Set<String> tasks = new HashSet<>();
+        contract.tools().forEach((id, tools) -> {
+            tasks.addAll(tools.tasks());
+            String kind = contract.participants().get(id);
+            String key = "participant " + id;
+            if (!tools.inline().isEmpty() && "workflow".equals(kind)) {
+                atContract("inline-tool-outside-agent", Diagnostic.Severity.ERROR, key,
+                        id + " is a workflow: its tools are steps, so declare them under tasks");
+            }
+            boolean produces = contract.publishes().values().stream().anyMatch(f -> f.by().contains(id));
+            boolean effect = false;
+            boolean wide = false;
+            for (String tool : tools.inline()) {
+                if (!TOOL.matcher(tool).matches()) {
+                    atContract("tool-unknown", Diagnostic.Severity.ERROR, key, tool + " is not a tool of the vocabulary "
+                            + "(read, write(glob), shell(prefix), url(pattern), mcp: name)");
+                    continue;
+                }
+                String argument = tool.contains("(") ? tool.substring(tool.indexOf('(') + 1, tool.length() - 1) : "";
+                effect |= !tool.equals("read") && !tool.startsWith("mcp:");
+                wide |= argument.equals("**") || argument.equals("*");
+                if (tool.startsWith("shell(") && EXTERNAL.stream().anyMatch(argument::startsWith)) {
+                    atContract("inline-tool-external-effect", Diagnostic.Severity.WARNING, key,
+                            tool + " has an effect outside the participant: make it a task of the engine");
+                }
+            }
+            if (wide || effect && !produces) {
+                atContract("tools-wider-than-produces", Diagnostic.Severity.WARNING, key,
+                        id + " declares " + (wide ? "a tool with no limit" : "tools that write or act")
+                                + (produces ? "" : " but publishes no fact")
+                                + ": narrow them to what it produces");
+            }
+        });
+        contract.scopes().keySet().forEach(task -> {
+            if (!tasks.contains(task)) {
+                atContract("scope-without-task", Diagnostic.Severity.ERROR, "scope " + task,
+                        "the scope " + task + " belongs to no participant's tasks");
+            }
+        });
     }
 
     private static final Pattern STRING = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"");
