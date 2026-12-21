@@ -38,6 +38,7 @@
         <module>stint-wire</module>
         <module>stint-core</module>
         <module>stint-dsl</module>
+        <module>stint-cli</module>
         <module>stint-worker-sdk</module>
         <module>stint-worker-decision</module>
         <module>stint-worker-langchain4j</module>
