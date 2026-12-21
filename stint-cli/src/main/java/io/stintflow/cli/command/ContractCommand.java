@@ -21,7 +21,8 @@ import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Spec;
 
 @Command(name = "contract", mixinStandardHelpOptions = true, description = "The domain's choreography contract.",
-        subcommands = ContractCommand.Extract.class)
+        subcommands = {ContractCommand.Extract.class, ContractVerifyCommand.class, ContractDiffCommand.class,
+                ContractHashCommand.class})
 public final class ContractCommand implements Runnable {
 
     @Spec

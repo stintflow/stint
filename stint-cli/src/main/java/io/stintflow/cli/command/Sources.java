@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.stintflow.cli.analysis.Definitions;
 import io.stintflow.cli.analysis.Diagnostic;
 import io.stintflow.cli.analysis.Externals;
+import io.stintflow.cli.contract.Contract;
 
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -33,6 +34,10 @@ final class Sources {
             description = "A fact published outside these definitions; a trailing * matches a prefix. Repeatable.")
     List<String> external = new ArrayList<>();
 
+    @Option(names = "--contract", paramLabel = "<file>",
+            description = "A choreography contract: what it consumes 'from' another domain is external.")
+    Path contract;
+
     @Option(names = "--json", description = "Print JSON.")
     boolean json;
 
@@ -46,7 +51,12 @@ final class Sources {
     }
 
     Externals externals() {
-        return new Externals(external);
+        List<String> patterns = new ArrayList<>(external);
+        if (contract != null) {
+            Contract.load(contract).consumes().values().stream().filter(f -> f.from() != null)
+                    .forEach(f -> patterns.add(f.type()));
+        }
+        return new Externals(patterns);
     }
 
     static void printJson(PrintWriter out, JsonNode node) {

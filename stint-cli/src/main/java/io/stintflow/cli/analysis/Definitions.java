@@ -27,6 +27,7 @@ import io.stintflow.dsl.DslLoader;
 import io.stintflow.dsl.DslValidationException;
 import io.stintflow.dsl.LoadOptions;
 import io.stintflow.dsl.YamlLocationIndex;
+import io.stintflow.spi.wire.StintEvents;
 
 /** The workflow definitions found under a set of paths, loaded in STRICT mode (SDD 4.1, RF1). */
 public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics) {
@@ -37,10 +38,19 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
     }
 
     /** One place where a definition names a fact. {@code type} is {@code null} for a dynamic {@code emit}. */
-    public record Event(Use use, String type, String definition, String file, int line, int column) {
+    public record Event(Use use, String type, String definition, String file, int line, int column,
+            List<Correlation> correlations) {
     }
 
-    public record Definition(String id, String namespace, String file, List<Event> events) {
+    /** A {@code correlate.from} of a listen, as written, with where it is (SDD 4.2, RF3). */
+    public record Correlation(String from, int line, int column) {
+    }
+
+    /**
+     * @param schemas the {@code document.metadata.x-stint-events} of the definition (SDD 4.2, RF2): fact type to the
+     *                schema file it declares, relative to the definition
+     */
+    public record Definition(String id, String namespace, String file, List<Event> events, Map<String, String> schemas) {
     }
 
     private static final YAMLMapper YAML = new YAMLMapper();
@@ -144,7 +154,30 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
         Collector collector = new Collector(id, name, root, locations, events);
         collector.starts(definition);
         collector.visit(definition.root());
-        loaded.add(new Definition(id, definition.ref().namespace(), name, events));
+        loaded.add(new Definition(id, definition.ref().namespace(), name, events,
+                schemas(root, locations, name, diagnostics)));
+    }
+
+    private static Map<String, String> schemas(JsonNode root, YamlLocationIndex locations, String file,
+            List<Diagnostic> diagnostics) {
+        Map<String, String> schemas = new LinkedHashMap<>();
+        String pointer = "/document/metadata/x-stint-events";
+        JsonNode declared = root.at(pointer);
+        if (declared.isMissingNode()) {
+            return schemas;
+        }
+        boolean valid = declared.isObject();
+        for (var entry : declared.properties()) {
+            JsonNode schema = entry.getValue().path("schema");
+            valid &= schema.isTextual() && entry.getValue().size() == 1;
+            schemas.put(entry.getKey(), schema.asText());
+        }
+        if (!valid) {
+            Position at = position(locations, pointer);
+            diagnostics.add(error("load", file, at.line(), at.column(),
+                    "'x-stint-events' maps a fact type to {schema: <file>}"));
+        }
+        return schemas;
     }
 
     private static Diagnostic error(String rule, String file, int line, int column, String message) {
@@ -176,7 +209,7 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
                 String pointer = root.at("/schedule/on").has("one")
                         ? "/schedule/on/one/with/type"
                         : "/schedule/on/any/" + i + "/with/type";
-                add(Use.START, filters.get(i).type(), pointer);
+                add(Use.START, filters.get(i).type(), pointer, List.of());
             }
         }
 
@@ -184,7 +217,9 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
             switch (node) {
                 case DoNode block -> block.tasks().forEach(this::visit);
                 case TryNode attempt -> visit(attempt.task());
-                case EmitNode emit -> add(Use.EMIT, emit.declaredType(), emit.pointer() + "/emit/event/with/type");
+                // so does its request and its reminder: the loader refuses a hand-written emit of these types
+                case EmitNode emit when !protocol(emit.declaredType()) ->
+                        add(Use.EMIT, emit.declaredType(), emit.pointer() + "/emit/event/with/type", List.of());
                 // a review's listen waits for the engine's own protocol, not for a fact of the choreography
                 case ListenNode listen when listen.review() == null -> listen(listen);
                 case ForRunNode ignored -> {
@@ -194,19 +229,28 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
             }
         }
 
+        private static boolean protocol(String type) {
+            return type != null
+                    && (StintEvents.isReservedType(type) || type.startsWith(StintEvents.REVIEW_TYPE_PREFIX));
+        }
+
         private void listen(ListenNode listen) {
             JsonNode to = root.at(listen.pointer() + "/listen/to");
             String strategy = listen.strategy().name().toLowerCase(java.util.Locale.ROOT);
             for (int i = 0; i < listen.filters().size(); i++) {
-                String pointer = listen.pointer() + "/listen/to/" + strategy
-                        + (to.path(strategy).isArray() ? "/" + i : "") + "/with/type";
-                add(Use.LISTEN, listen.filters().get(i).type(), pointer);
+                String filter = listen.pointer() + "/listen/to/" + strategy + (to.path(strategy).isArray() ? "/" + i : "");
+                List<Correlation> correlations = new ArrayList<>();
+                for (var entry : root.at(filter + "/correlate").properties()) {
+                    Position at = position(locations, filter + "/correlate/" + entry.getKey() + "/from");
+                    correlations.add(new Correlation(entry.getValue().path("from").asText(), at.line(), at.column()));
+                }
+                add(Use.LISTEN, listen.filters().get(i).type(), filter + "/with/type", correlations);
             }
         }
 
-        private void add(Use use, String type, String pointer) {
+        private void add(Use use, String type, String pointer, List<Correlation> correlations) {
             Position at = position(locations, pointer);
-            events.add(new Event(use, type, id, file, at.line(), at.column()));
+            events.add(new Event(use, type, id, file, at.line(), at.column(), correlations));
         }
     }
 }
