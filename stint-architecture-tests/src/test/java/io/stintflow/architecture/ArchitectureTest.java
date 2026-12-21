@@ -61,7 +61,7 @@ class ArchitectureTest {
     /** SDD 4.1, sec. 4: the analysis is reused by the MCP server (4.3) and the UI (4.4), so it knows no command line. */
     @ArchTest
     static final ArchRule the_cli_analysis_does_not_know_the_command_line = noClasses()
-            .that().resideInAnyPackage("io.stintflow.cli.analysis..", "io.stintflow.cli.contract..")
+            .that().resideInAnyPackage("io.stintflow.cli.analysis..", "io.stintflow.cli.contract..", "io.stintflow.cli.simulate..", "io.stintflow.cli.ui..")
             .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.cli.command..", "picocli..");
 
     @ArchTest

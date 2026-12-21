@@ -14,7 +14,7 @@ import picocli.CommandLine.Spec;
 @Command(name = "stint", mixinStandardHelpOptions = true, version = "stint 0.1.0-SNAPSHOT",
         description = "Checks and maps the choreography of a set of workflow definitions.",
         subcommands = {LintCommand.class, GraphCommand.class, ContractCommand.class,
-                ExportCommand.class})
+                ExportCommand.class, SimulateCommand.class, UiCommand.class})
 public final class StintCommand implements Runnable {
 
     static final int LINT_ERROR = 1;

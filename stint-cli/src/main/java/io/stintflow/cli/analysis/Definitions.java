@@ -67,6 +67,10 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
     }
 
     /** The YAML files of the paths, each once, in a stable order. Build outputs are not sources. */
+    public static List<Path> sources(List<Path> paths) {
+        return files(paths);
+    }
+
     private static List<Path> files(List<Path> paths) {
         TreeSet<String> found = new TreeSet<>();
         for (Path path : paths) {

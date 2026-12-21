@@ -98,10 +98,18 @@ class UiTest {
         assertThat(get("/../etc/passwd").statusCode()).isIn(400, 404);
 
         // a page loaded from another name (DNS rebinding) must not read the repository's contracts
-        HttpResponse<String> foreign = http.send(HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + ui.port() + "/api/graph"))
-                .header("Host", "evil.example").build(), HttpResponse.BodyHandlers.ofString());
-        assertThat(foreign.statusCode()).isIn(403, 400);
+        assertThat(rawStatus("evil.example", "/api/graph")).isEqualTo(403);
+        assertThat(rawStatus("localhost:" + ui.port(), "/api/graph")).isEqualTo(200);
+    }
+
+    /** The JDK client will not send a chosen Host, so speak HTTP by hand. */
+    private int rawStatus(String host, String path) throws Exception {
+        try (java.net.Socket socket = new java.net.Socket("127.0.0.1", ui.port())) {
+            socket.getOutputStream().write(("GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n")
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            String status = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream())).readLine();
+            return Integer.parseInt(status.split(" ")[1]);
+        }
     }
 
     @Test
