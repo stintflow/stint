@@ -52,6 +52,11 @@
             <groupId>io.github.stintflow</groupId>
             <artifactId>stint-otel</artifactId>
         </dependency>
+        <!-- SDD 4.1, CA5: the CLI. -->
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-cli</artifactId>
+        </dependency>
         <!-- SDD 3a.3, CA3: the LLM worker module and its DynamoDB adapter, so the rules analyze them too. -->
         <dependency>
             <groupId>io.github.stintflow</groupId>

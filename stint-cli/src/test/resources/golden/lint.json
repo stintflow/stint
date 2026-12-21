@@ -1,0 +1,22 @@
+{
+  "diagnostics" : [
+    {
+      "rule" : "emit-without-consumer",
+      "severity" : "warning",
+      "file" : "src/test/resources/corpus/emit-without-consumer/lonely.yaml",
+      "line" : 12,
+      "column" : 19,
+      "message" : "no definition consumes io.corpus.nobody-listens.v1"
+    },
+    {
+      "rule" : "start-without-producer",
+      "severity" : "error",
+      "file" : "src/test/resources/corpus/start-without-producer/starter.yaml",
+      "line" : 9,
+      "column" : 21,
+      "message" : "no definition emits io.corpus.outside.v1 (declare it external if it is published elsewhere)"
+    }
+  ],
+  "errors" : 1,
+  "warnings" : 1
+}

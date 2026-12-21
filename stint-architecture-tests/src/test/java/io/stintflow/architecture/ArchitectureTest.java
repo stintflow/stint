@@ -46,11 +46,23 @@ class ArchitectureTest {
                 "io.stintflow.knowledge.extraction",
                 "io.stintflow.worker.redaction", "io.stintflow.worker.transcription",
                 "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge",
-                "io.stintflow.knowledge.inspector"}) {
+                "io.stintflow.knowledge.inspector", "io.stintflow.cli.analysis"}) {
             assertThat(classes.that(DescribedPredicate.describe(pkg, (JavaClass c) -> c.getPackageName().equals(pkg))))
                     .as("classes imported from %s", pkg).isNotEmpty();
         }
     }
+
+    /** SDD 4.1, CA5: the CLI is a consumer of the engine, never a dependency of it. */
+    @ArchTest
+    static final ArchRule the_engine_does_not_depend_on_the_cli = noClasses()
+            .that().resideInAnyPackage("io.stintflow.spi..", "io.stintflow.core..")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.cli..", "picocli..");
+
+    /** SDD 4.1, sec. 4: the analysis is reused by the MCP server (4.3) and the UI (4.4), so it knows no command line. */
+    @ArchTest
+    static final ArchRule the_cli_analysis_does_not_know_the_command_line = noClasses()
+            .that().resideInAnyPackage("io.stintflow.cli.analysis..")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.cli.command..", "picocli..");
 
     @ArchTest
     static final ArchRule spi_and_core_are_cloud_blind = noClasses()
