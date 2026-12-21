@@ -171,6 +171,13 @@ public final class Simulation {
         Object chain = fact.getExtension(StintEvents.EXT_CHAIN_ID);
         ObjectNode step = step("fact", fact.getType(), chain == null ? null : chain.toString());
         step.put("id", fact.getId());
+        if (fact.getData() != null) {
+            try {
+                step.set("data", new com.fasterxml.jackson.databind.ObjectMapper().readTree(fact.getData().toBytes()));
+            } catch (IOException e) {
+                step.put("data", new String(fact.getData().toBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
         Object cause = fact.getExtension(StintEvents.EXT_CAUSATION_ID);
         if (cause != null) {
             step.put("causationId", cause.toString());
@@ -249,6 +256,9 @@ public final class Simulation {
                     .put("status", status);
             if (chainOf.containsKey(entry.getKey())) {
                 node.put("chainId", chainOf.get(entry.getKey()));
+            }
+            if (snapshot != null && snapshot.context() != null) {
+                node.set("output", snapshot.context());
             }
         }
         Set<String> chains = new LinkedHashSet<>(chainOf.values());

@@ -32,7 +32,31 @@ import io.stintflow.spi.wire.StintEvents;
  */
 public record Contract(String file, String domain, String version, Map<String, Fact> publishes,
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
-        Map<String, Integer> lines) {
+        Map<String, Integer> lines, Tests tests) {
+
+    /**
+     * The tests a contract declares (SDD 4.10). {@code given} is the content of the file the contract points at, read
+     * when the contract loads, so the hash covers what the test feeds and not only its name.
+     *
+     * @param fixtures the file that says what each task answers, or {@code null}
+     */
+    public record Tests(String fixtures, List<Example> examples, List<Chain> chains, List<Acceptance> acceptance) {
+
+        public static final Tests NONE = new Tests(null, List.of(), List.of(), List.of());
+
+        /** One participant, fed with {@code given}; what it produces must satisfy the schema and every jq assertion. */
+        public record Example(String participant, String givenFile, JsonNode given, boolean schema, List<String> jq,
+                int line) {
+        }
+
+        /** A fact or a start sets a chain off; the listed types must all be published within {@code within}. */
+        public record Chain(String givenFile, JsonNode given, List<String> expect, Duration within, int line) {
+        }
+
+        /** What the harness (SDD 4.7) runs for an agent, red before green. */
+        public record Acceptance(String participant, String tdd, String run, int line) {
+        }
+    }
 
     /**
      * @param schema the JSON Schema of the fact's {@code data}, or {@code null} when the contract promises no shape
@@ -111,7 +135,8 @@ public record Contract(String file, String domain, String version, Map<String, F
             Map<String, String> participants = participants(root);
             checkpoints(root);
             models(root);
-            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines);
+            Tests tests = tests(root, canonical);
+            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests);
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -253,6 +278,112 @@ public record Contract(String file, String domain, String version, Map<String, F
             }
             if (!models.isObject() || !models.properties().stream().allMatch(e -> e.getValue().isTextual())) {
                 throw invalid("/models", "$.models", "logical names mapped to configuration references");
+            }
+        }
+
+        private static final Set<String> TESTS = Set.of("fixtures", "examples", "chains", "acceptance");
+        private static final Set<String> TDD = Set.of("required", "optional");
+
+        private Tests tests(JsonNode root, ObjectNode canonical) {
+            JsonNode node = root.path("tests");
+            if (node.isMissingNode()) {
+                return Tests.NONE;
+            }
+            object(node, "/tests", TESTS);
+            ObjectNode tests = (ObjectNode) canonical.get("tests");
+            String fixtures = null;
+            if (node.has("fixtures")) {
+                fixtures = node.get("fixtures").asText("");
+                tests.set("fixtures", data(fixtures, "/tests/fixtures"));
+            }
+            List<Tests.Example> examples = new ArrayList<>();
+            List<JsonNode> items = list(node, "examples");
+            for (int i = 0; i < items.size(); i++) {
+                String pointer = "/tests/examples/" + i;
+                JsonNode item = items.get(i);
+                object(item, pointer, Set.of("participant", "given", "expect"));
+                String participant = item.path("participant").asText("");
+                if (participant.isBlank()) {
+                    throw invalid(pointer, where(pointer + "/participant"), "a participant is expected");
+                }
+                JsonNode given = given(item, pointer);
+                JsonNode expect = item.path("expect");
+                object(expect, pointer + "/expect", Set.of("schema", "jq"));
+                List<String> jq = new ArrayList<>();
+                expect.path("jq").forEach(e -> jq.add(e.asText()));
+                if (!expect.path("schema").asBoolean(false) && jq.isEmpty()) {
+                    throw invalid(pointer + "/expect", where(pointer + "/expect"), "schema or jq is expected");
+                }
+                ((ObjectNode) tests.get("examples").get(i)).set("given", given);
+                examples.add(new Tests.Example(participant, item.get("given").asText(), given,
+                        expect.path("schema").asBoolean(false), jq, line(pointer)));
+                lines.put("example " + i, line(pointer));
+            }
+            List<Tests.Chain> chains = new ArrayList<>();
+            items = list(node, "chains");
+            for (int i = 0; i < items.size(); i++) {
+                String pointer = "/tests/chains/" + i;
+                JsonNode item = items.get(i);
+                object(item, pointer, Set.of("given", "expect", "within"));
+                JsonNode given = given(item, pointer);
+                List<String> expect = new ArrayList<>();
+                item.path("expect").forEach(e -> expect.add(e.asText()));
+                if (expect.isEmpty()) {
+                    throw invalid(pointer + "/expect", where(pointer + "/expect"), "a list of fact types is expected");
+                }
+                Duration within = Duration.ofSeconds(10);
+                if (item.has("within")) {
+                    try {
+                        within = Duration.parse(item.get("within").asText(""));
+                    } catch (DateTimeParseException e) {
+                        throw invalid(pointer, where(pointer + "/within"), "an ISO-8601 duration is required");
+                    }
+                }
+                ((ObjectNode) tests.get("chains").get(i)).set("given", given);
+                chains.add(new Tests.Chain(item.get("given").asText(), given, expect, within, line(pointer)));
+            }
+            List<Tests.Acceptance> acceptance = new ArrayList<>();
+            items = list(node, "acceptance");
+            for (int i = 0; i < items.size(); i++) {
+                String pointer = "/tests/acceptance/" + i;
+                JsonNode item = items.get(i);
+                object(item, pointer, Set.of("participant", "tdd", "run"));
+                if (!TDD.contains(item.path("tdd").asText("")) || item.path("run").asText("").isBlank()
+                        || item.path("participant").asText("").isBlank()) {
+                    throw invalid(pointer, where(pointer), "a participant, tdd (required or optional) and run");
+                }
+                acceptance.add(new Tests.Acceptance(item.get("participant").asText(), item.get("tdd").asText(),
+                        item.get("run").asText(), line(pointer)));
+                lines.put("acceptance " + i, line(pointer));
+            }
+            return new Tests(fixtures, examples, chains, acceptance);
+        }
+
+        /** What sets a test off: {@code {start, input}} to start a definition, or a fact {@code {type, data}}. */
+        private JsonNode given(JsonNode item, String pointer) {
+            if (!item.path("given").isTextual()) {
+                throw invalid(pointer, where(pointer + "/given"), "a file under the contract's directory is expected");
+            }
+            JsonNode given = data(item.get("given").asText(), pointer + "/given");
+            if (!given.isObject() || given.has("start") == given.has("type")) {
+                throw invalid(pointer + "/given", where(pointer + "/given"), item.get("given").asText()
+                        + " must hold either a start (and its input) or a fact (type and data)");
+            }
+            return given;
+        }
+
+        /** A file next to the contract, like a schema: nothing outside its directory is read. */
+        private JsonNode data(String reference, String pointer) {
+            Path home = path.toAbsolutePath().normalize().getParent();
+            Path target = home.resolve(reference).normalize();
+            if (reference.isBlank() || !target.startsWith(home) || !Files.isRegularFile(target)) {
+                throw invalid(pointer, where(pointer),
+                        "a file under the contract's directory is expected, got '" + reference + "'");
+            }
+            try {
+                return YAML.readTree(Files.readAllBytes(target));
+            } catch (IOException e) {
+                throw invalid(pointer, where(pointer), reference + " cannot be read: " + e.getMessage());
             }
         }
 

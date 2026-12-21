@@ -111,7 +111,9 @@ class ContractTest {
         CliTest.Run run = stint("contract", "verify", "--json", file.toString(),
                 "src/test/resources/corpus/listen-without-producer");
 
+        // SDD 4.10 added a warning for a participant without an example; this contract declares no tests
         assertThat(run.json().get("diagnostics")).extracting(d -> d.get("rule").asText())
+                .filteredOn(rule -> !rule.equals("participant-without-example"))
                 .containsExactly("correlation-outside-schema");
     }
 

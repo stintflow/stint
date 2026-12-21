@@ -25,9 +25,12 @@ public final class ContractVerifyCommand implements Callable<Integer> {
     @Mixin
     Sources sources;
 
+    @picocli.CommandLine.Option(names = "--strict", description = "A participant without an example is an error.")
+    boolean strict;
+
     @Override
     public Integer call() {
         Contract contract = Contract.load(file);
-        return Report.print(spec, sources.json, ContractVerifier.verify(contract, sources.load(spec)));
+        return Report.print(spec, sources.json, ContractVerifier.verify(contract, sources.load(spec), strict));
     }
 }

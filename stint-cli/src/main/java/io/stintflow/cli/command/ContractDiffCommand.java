@@ -35,6 +35,9 @@ public final class ContractDiffCommand implements Callable<Integer> {
     @Option(names = "--json", description = "Print JSON.")
     boolean json;
 
+    @Option(names = "--reviewed", description = "A removed or loosened test was reviewed; do not fail for it.")
+    boolean reviewed;
+
     @Override
     public Integer call() {
         Contract old = Contract.load(before);
@@ -42,6 +45,7 @@ public final class ContractDiffCommand implements Callable<Integer> {
         List<ContractDiff.Change> changes = ContractDiff.between(old, next);
         boolean breaking = changes.stream().anyMatch(c -> c.kind() == ContractDiff.Kind.BREAKING);
         boolean versionOk = !breaking || next.major() > old.major();
+        boolean needsReview = !reviewed && changes.stream().anyMatch(c -> c.kind() == ContractDiff.Kind.REVIEW);
         PrintWriter out = spec.commandLine().getOut();
         if (json) {
             ObjectNode report = JsonNodeFactory.instance.objectNode();
@@ -49,6 +53,7 @@ public final class ContractDiffCommand implements Callable<Integer> {
             changes.forEach(c -> list.addObject().put("kind", c.kind().name().toLowerCase(Locale.ROOT))
                     .put("path", c.path()).put("message", c.message()));
             report.put("versionOk", versionOk);
+            report.put("needsReview", needsReview);
             Sources.printJson(out, report);
         } else {
             changes.forEach(c -> out.print(c.kind().name().toLowerCase(Locale.ROOT) + " " + c.path() + ": "
@@ -57,6 +62,9 @@ public final class ContractDiffCommand implements Callable<Integer> {
                 out.print("a breaking change requires a major above " + old.major() + ", got " + next.version() + "\n");
             }
         }
-        return versionOk ? 0 : StintCommand.LINT_ERROR;
+        if (needsReview && !json) {
+            out.print("a test was removed or loosened; pass --reviewed once someone has looked\n");
+        }
+        return versionOk && !needsReview ? 0 : StintCommand.LINT_ERROR;
     }
 }

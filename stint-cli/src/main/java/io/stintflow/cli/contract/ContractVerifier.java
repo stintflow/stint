@@ -26,13 +26,20 @@ public final class ContractVerifier {
 
     private final Contract contract;
     private final List<Diagnostic> found = new ArrayList<>();
+    private boolean strict;
 
     private ContractVerifier(Contract contract) {
         this.contract = contract;
     }
 
     public static List<Diagnostic> verify(Contract contract, Definitions definitions) {
+        return verify(contract, definitions, false);
+    }
+
+    /** @param strict a participant without an example is an error, not a warning (SDD 4.10, RF3) */
+    public static List<Diagnostic> verify(Contract contract, Definitions definitions, boolean strict) {
         ContractVerifier verifier = new ContractVerifier(contract);
+        verifier.strict = strict;
         verifier.found.addAll(definitions.diagnostics());
         verifier.check(definitions);
         verifier.found.sort(Diagnostic.ORDER);
@@ -80,12 +87,70 @@ public final class ContractVerifier {
             }
             listed(fact, "consumes", consumed, "consumer");
         }
+        tests();
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
                 atContract("unknown-participant", Diagnostic.Severity.ERROR, "participant " + id,
                         "there is no definition " + id);
             }
         });
+    }
+
+    /** SDD 4.10, RF3: a participant says how it is tested, and a test asserts only what the schema promises. */
+    private void tests() {
+        Contract.Tests tests = contract.tests();
+        contract.participants().forEach((id, kind) -> {
+            boolean example = tests.examples().stream().anyMatch(e -> e.participant().equals(id));
+            boolean acceptance = tests.acceptance().stream().anyMatch(a -> a.participant().equals(id));
+            if (kind.equals("agent")) {
+                if (!example && !acceptance) {
+                    atContract("agent-without-tests", Diagnostic.Severity.ERROR, "participant " + id,
+                            "the agent " + id + " has neither an example nor an acceptance test");
+                }
+            } else if (!example) {
+                atContract("participant-without-example", strict ? Diagnostic.Severity.ERROR : Diagnostic.Severity.WARNING,
+                        "participant " + id, id + " has no example");
+            }
+        });
+        for (Contract.Tests.Example example : tests.examples()) {
+            if (!contract.participants().containsKey(example.participant())) {
+                add("test-unknown-participant", Diagnostic.Severity.ERROR, contract.file(), example.line(), 1,
+                        example.participant() + " is not a participant of the contract");
+                continue;
+            }
+            Contract.Fact fact = contract.publishes().values().stream()
+                    .filter(f -> f.by().contains(example.participant()) && f.schema() != null).findFirst().orElse(null);
+            if (fact != null) {
+                example.jq().forEach(assertion -> outsideSchema(example, fact, assertion));
+            }
+        }
+        for (Contract.Tests.Acceptance acceptance : tests.acceptance()) {
+            if (!contract.participants().containsKey(acceptance.participant())) {
+                add("test-unknown-participant", Diagnostic.Severity.ERROR, contract.file(), acceptance.line(), 1,
+                        acceptance.participant() + " is not a participant of the contract");
+            }
+        }
+    }
+
+    private static final Pattern STRING = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"");
+    private static final Pattern FIELDS = Pattern.compile("(?<![\\w\\])\"'])((?:\\.[A-Za-z_]\\w*)+)");
+
+    private void outsideSchema(Contract.Tests.Example example, Contract.Fact fact, String assertion) {
+        Matcher fields = FIELDS.matcher(STRING.matcher(assertion).replaceAll("\"\""));
+        while (fields.find()) {
+            JsonNode schema = fact.schema();
+            for (String property : fields.group(1).substring(1).split("\\.")) {
+                if (!schema.path("type").asText("object").equals("object")) {
+                    break;
+                }
+                schema = schema.path("properties").path(property);
+                if (schema.isMissingNode()) {
+                    add("assertion-outside-schema", Diagnostic.Severity.ERROR, contract.file(), example.line(), 1,
+                            assertion + " reads " + fields.group(1) + ", which is not in the schema of " + fact.type());
+                    break;
+                }
+            }
+        }
     }
 
     private void listed(Contract.Fact fact, String side, Map<String, Set<String>> actual, String role) {

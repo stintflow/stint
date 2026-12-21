@@ -15,7 +15,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 public final class ContractDiff {
 
     public enum Kind {
-        BREAKING, COMPATIBLE
+        BREAKING, COMPATIBLE,
+        /** A test went away or got weaker: the shape is intact, but someone has to say it was meant (SDD 4.10, RF6). */
+        REVIEW
     }
 
     public record Change(Kind kind, String path, String message) {
@@ -33,11 +35,60 @@ public final class ContractDiff {
         }
         diff.facts(before.publishes(), after.publishes(), "publishes", true);
         diff.facts(before.consumes(), after.consumes(), "consumes", false);
+        diff.tests(before.tests(), after.tests());
         return diff.changes;
     }
 
     private void add(boolean breaking, String path, String message) {
         changes.add(new Change(breaking ? Kind.BREAKING : Kind.COMPATIBLE, path, message));
+    }
+
+    private void review(String path, String message) {
+        changes.add(new Change(Kind.REVIEW, path, message));
+    }
+
+    /** Removing a test, or loosening what it asserts, needs a reviewer; adding one never does. */
+    private void tests(Contract.Tests before, Contract.Tests after) {
+        for (Contract.Tests.Example old : before.examples()) {
+            String path = "tests.examples." + old.participant();
+            Contract.Tests.Example now = after.examples().stream()
+                    .filter(e -> e.participant().equals(old.participant()) && e.given().equals(old.given()))
+                    .findFirst().orElse(null);
+            if (now == null) {
+                review(path, "the example for " + old.givenFile() + " was removed");
+            } else {
+                if (old.schema() && !now.schema()) {
+                    review(path, "the schema check was dropped");
+                }
+                old.jq().stream().filter(a -> !now.jq().contains(a))
+                        .forEach(a -> review(path, "the assertion " + a + " was dropped"));
+            }
+        }
+        for (Contract.Tests.Chain old : before.chains()) {
+            String path = "tests.chains." + old.givenFile();
+            Contract.Tests.Chain now = after.chains().stream().filter(c -> c.given().equals(old.given())).findFirst()
+                    .orElse(null);
+            if (now == null) {
+                review(path, "the chain was removed");
+            } else {
+                old.expect().stream().filter(t -> !now.expect().contains(t))
+                        .forEach(t -> review(path, "the expectation of " + t + " was dropped"));
+                if (now.within().compareTo(old.within()) > 0) {
+                    review(path, "the chain may now take " + now.within() + " instead of " + old.within());
+                }
+            }
+        }
+        for (Contract.Tests.Acceptance old : before.acceptance()) {
+            Contract.Tests.Acceptance now = after.acceptance().stream()
+                    .filter(a -> a.participant().equals(old.participant()) && a.run().equals(old.run())).findFirst()
+                    .orElse(null);
+            String path = "tests.acceptance." + old.participant();
+            if (now == null) {
+                review(path, "the acceptance test was removed or changed");
+            } else if (old.tdd().equals("required") && !now.tdd().equals("required")) {
+                review(path, "red before green is no longer required");
+            }
+        }
     }
 
     private void facts(Map<String, Contract.Fact> before, Map<String, Contract.Fact> after, String side,
