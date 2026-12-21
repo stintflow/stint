@@ -38,6 +38,8 @@ public final class FixHints {
             Map.entry("tools-wider-than-produces", "Narrow the globs and prefixes to what the participant produces."),
             Map.entry("inline-tool-external-effect", "Move it to tools.tasks so the engine runs it with retry, "
                     + "approval and compensation."),
+            Map.entry("activation-without-budget", "Add a budget: how many of the participant may run at once."),
+            Map.entry("prewarm-without-lazy", "Remove prewarm, or make the participant lazy."),
             Map.entry("invalid-contract", "Fix the key the message names; a contract that does not load is refused whole."));
 
     private FixHints() {

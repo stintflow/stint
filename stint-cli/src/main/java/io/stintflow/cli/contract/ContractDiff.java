@@ -37,6 +37,7 @@ public final class ContractDiff {
         diff.facts(before.consumes(), after.consumes(), "consumes", false);
         diff.tests(before.tests(), after.tests());
         diff.tools(before, after);
+        diff.launch(before, after);
         return diff.changes;
     }
 
@@ -46,6 +47,23 @@ public final class ContractDiff {
 
     private void review(String path, String message) {
         changes.add(new Change(Kind.REVIEW, path, message));
+    }
+
+    /** SDD 4.6: keeping more of a participant up costs money, so a bigger budget or a warmer activation is reviewed. */
+    private void launch(Contract before, Contract after) {
+        after.launch().forEach((id, now) -> {
+            Contract.Launch old = before.launch().getOrDefault(id,
+                    new Contract.Launch(io.stintflow.spi.launch.Activation.LAZY, 0, false));
+            String path = "participants." + id + ".launch";
+            if (now.activation().compareTo(old.activation()) > 0) {
+                review(path, "the activation went from " + old.activation().name().toLowerCase() + " to "
+                        + now.activation().name().toLowerCase());
+            }
+            if (old.budget() > 0 && now.budget() > old.budget() || old.budget() == 0 && now.budget() > 0
+                    && now.activation() != io.stintflow.spi.launch.Activation.LAZY) {
+                review(path, "the budget went from " + old.budget() + " to " + now.budget());
+            }
+        });
     }
 
     /** SDD 4.5: a participant that can do more, or a task whose scope changed, needs a reviewer; doing less does not. */

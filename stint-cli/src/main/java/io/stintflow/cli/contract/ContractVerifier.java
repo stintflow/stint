@@ -89,6 +89,7 @@ public final class ContractVerifier {
         }
         tests();
         tools();
+        launches();
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
                 atContract("unknown-participant", Diagnostic.Severity.ERROR, "participant " + id,
@@ -131,6 +132,22 @@ public final class ContractVerifier {
                         acceptance.participant() + " is not a participant of the contract");
             }
         }
+    }
+
+    /** SDD 4.6: what stays up needs a ceiling, and prewarming only applies to what starts per invoke. */
+    private void launches() {
+        contract.launch().forEach((id, launch) -> {
+            String key = "participant " + id;
+            if (launch.activation() != io.stintflow.spi.launch.Activation.LAZY && launch.budget() == 0) {
+                atContract("activation-without-budget", Diagnostic.Severity.WARNING, key,
+                        id + " stays up (" + launch.activation().name().toLowerCase() + ") with no budget");
+            }
+            if (launch.prewarm() && launch.activation() != io.stintflow.spi.launch.Activation.LAZY) {
+                atContract("prewarm-without-lazy", Diagnostic.Severity.WARNING, key,
+                        "prewarm: next only applies to a lazy participant, and " + id + " is "
+                                + launch.activation().name().toLowerCase());
+            }
+        });
     }
 
     private static final Pattern TOOL = Pattern.compile("read|(write|shell|url)\\(.+\\)|mcp:.+");

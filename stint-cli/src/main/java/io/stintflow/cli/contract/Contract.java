@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
 import io.stintflow.dsl.YamlLocationIndex;
+import io.stintflow.spi.launch.Activation;
 import io.stintflow.spi.wire.StintEvents;
 
 /**
@@ -32,7 +33,18 @@ import io.stintflow.spi.wire.StintEvents;
  */
 public record Contract(String file, String domain, String version, Map<String, Fact> publishes,
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
-        Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes) {
+        Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes,
+        Map<String, Launch> launch) {
+
+    /**
+     * How a participant is brought up (SDD 4.6). Only what the contract states is here: a participant that says
+     * nothing is lazy, with no budget of its own.
+     *
+     * @param budget how many may run at once, or 0 when the contract does not say
+     * @param prewarm bring the next participant of the chain up while this one runs
+     */
+    public record Launch(Activation activation, int budget, boolean prewarm) {
+    }
 
     /**
      * The tools of a participant (SDD 4.5). {@code inline} are fast ones inside the participant ({@code read},
@@ -143,12 +155,13 @@ public record Contract(String file, String domain, String version, Map<String, F
             Map<String, Fact> publishes = facts(root, canonical, "publishes", "producedBy", false);
             Map<String, Fact> consumes = facts(root, canonical, "consumes", "consumedBy", true);
             Map<String, Tools> tools = new LinkedHashMap<>();
-            Map<String, String> participants = participants(root, tools);
+            Map<String, Launch> launch = new LinkedHashMap<>();
+            Map<String, String> participants = participants(root, tools, launch);
             Map<String, JsonNode> scopes = scopes(root);
             checkpoints(root);
             models(root);
             Tests tests = tests(root, canonical);
-            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes);
+            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch);
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -248,23 +261,51 @@ public record Contract(String file, String domain, String version, Map<String, F
             return schema;
         }
 
-        private Map<String, String> participants(JsonNode root, Map<String, Tools> tools) {
+        private Map<String, String> participants(JsonNode root, Map<String, Tools> tools, Map<String, Launch> launch) {
             Map<String, String> participants = new LinkedHashMap<>();
             List<JsonNode> items = list(root, "participants");
             for (int i = 0; i < items.size(); i++) {
                 String pointer = "/participants/" + i;
-                object(items.get(i), pointer, Set.of("id", "kind", "tools"));
+                object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm"));
                 String id = items.get(i).path("id").asText("");
                 String kind = items.get(i).path("kind").asText("");
                 if (id.isBlank() || !KINDS.contains(kind) || participants.put(id, kind) != null) {
                     throw invalid(pointer, where(pointer), "a unique id and a kind (workflow, agent, resident)");
                 }
                 lines.put("participant " + id, line(pointer));
+                if (items.get(i).has("activation") || items.get(i).has("budget") || items.get(i).has("prewarm")) {
+                    launch.put(id, launch(items.get(i), pointer));
+                }
                 if (items.get(i).has("tools")) {
                     tools.put(id, tools(items.get(i).get("tools"), pointer + "/tools"));
                 }
             }
             return participants;
+        }
+
+        /** SDD 4.6: fail closed on a form the launcher would not understand. */
+        private Launch launch(JsonNode item, String pointer) {
+            Activation activation = Activation.LAZY;
+            if (item.has("activation")) {
+                activation = Activation.parse(item.get("activation").asText("")).orElseThrow(() -> invalid(
+                        pointer + "/activation", where(pointer + "/activation"), "lazy, warm or eager is expected"));
+            }
+            int budget = 0;
+            if (item.has("budget")) {
+                if (!item.get("budget").isInt() || item.get("budget").asInt() < 1) {
+                    throw invalid(pointer + "/budget", where(pointer + "/budget"), "a whole number of at least 1 is expected");
+                }
+                budget = item.get("budget").asInt();
+            }
+            boolean prewarm = false;
+            if (item.has("prewarm")) {
+                String value = item.get("prewarm").asText("");
+                if (!value.equals("next") && !value.equals("none")) {
+                    throw invalid(pointer + "/prewarm", where(pointer + "/prewarm"), "next or none is expected");
+                }
+                prewarm = value.equals("next");
+            }
+            return new Launch(activation, budget, prewarm);
         }
 
         /** SDD 4.5: the shape is checked here; whether a tool is in the vocabulary is the verifier's rule. */
