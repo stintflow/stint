@@ -43,6 +43,9 @@ public final class UiCommand implements Callable<Integer> {
     @Option(names = "--fixtures", paramLabel = "<file>", description = "The task fixtures of the simulation.")
     Path fixtures;
 
+    @Option(names = "--poc", paramLabel = "<scenario>", description = "Run the PoC scenario (SDD S.19) and show its timeline.")
+    Path poc;
+
     @Option(names = "--against", paramLabel = "<contract>", description = "An older contract to show the diff with.")
     Path against;
 
@@ -61,6 +64,13 @@ public final class UiCommand implements Callable<Integer> {
                 JsonNode in = input == null ? null : new YAMLMapper().readTree(input.toFile());
                 ui.timeline(Simulation.run(sources.paths, new Simulation.Trigger(start, in, null), fixtures,
                         Duration.ofSeconds(10)));
+            }
+            if (poc != null) {
+                try {
+                    ui.timeline(io.stintflow.cli.poc.Poc.run(io.stintflow.cli.poc.Poc.Scenario.load(poc, System::getenv)));
+                } catch (IllegalArgumentException e) {
+                    throw new picocli.CommandLine.ParameterException(spec.commandLine(), e.getMessage());
+                }
             }
             spec.commandLine().getOut().print("http://127.0.0.1:" + ui.port() + "/\n");
             spec.commandLine().getOut().flush();

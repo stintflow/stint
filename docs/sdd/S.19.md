@@ -10,9 +10,21 @@ Status: em implementação, **só a parte que vive no repositório do Stint**. A
 - **Revisão que expira (CA2, lado do Stint).** O `ResidentHandler` esperava a resposta de `input-required` sem olhar o prazo (defeito achado pelo teste). Agora a espera para no prazo da instância, cancela a task remota e devolve timeout; o cancelamento da instância também a interrompe. Teste: nunca reenvia a mensagem. Teste: task `failed` remota (o `NEEDS_REVIEW` do Qlawkus) vira erro, sem reexecução.
 - **CA6 (limite de chamadas ao consultor):** já coberto pelo `EscalationGate` (SDD 4.9, `maxCalls`).
 
+## Rodar a PoC pelos três caminhos (lado do Stint)
+
+Cenário no repositório: `poc/` (`scenario.yaml`, `contract.yaml`, `answer.json`, `fixtures.json`). Uma task do `send-report` (`send-email`) é respondida pelo residente `ops-claw` por A2A; a decisão humana acontece **do lado do agente** (um cartão no Telegram): o Stint abre a task, vê `input-required` e **só espera** (`InputProvider.REMOTE`), consultando a task até o prazo. O prazo estoura → cancela a task remota e a task do Stint falha com timeout.
+
+- **CLI:** `stint poc run poc/scenario.yaml [--json]` (exit 0 se a cadeia termina, 1 se não, 2 em uso errado).
+- **UI:** `stint ui <workflows> --contract poc/contract.yaml --poc poc/scenario.yaml`. A UI continua só leitura: ela roda o cenário ao subir e **mostra** a linha do tempo (Simulação), com a task do residente marcada. Não há botão que inicie a PoC; a página só aparece depois que a cadeia termina.
+- **API:** `Poc.run(Poc.Scenario.load(arquivo, System::getenv))` devolve a linha do tempo (a mesma do `simulate`) mais `audit` (o que o residente registrou, sem valores).
+
+O token do par nunca vai no arquivo: `tokenEnv: STINT_PEER_TOKEN` nomeia a variável de ambiente (§6, RF8). Variável ausente → recusa antes de enviar qualquer coisa. A simulação não tem política que diga a sensibilidade dos dados, então o cenário declara `sensitivity` (padrão `internal`, dado sintético); acima do teto do residente o handler recusa.
+
+Conferido à mão contra um servidor A2A falso em Python (fora do repositório): a CLI esperou ~4 s pela "decisão", fez uma `SendMessage` e 20 `GetTask`, todas com `Authorization: Bearer`, e a UI mostrou as cinco etapas. **Não** foi conferido contra o Qlawkus real: o `card` de `poc/contract.yaml` é um placeholder (`127.0.0.1:8090`) e o formato A2A segue o do SDD 4.8, não verificado contra um servidor A2A 1.0.
+
 ## Testes
 
-`HumanPointsContractTest` 4 (CLI total 130); `ResidentHandlerTest` +2 (a2a total 34).
+`HumanPointsContractTest` 4; `ResidentHandlerTest` +4 (a2a total 36); `PocTest` 7 (API, CLI, token ausente, residente desconhecido, negação). CLI total 143. A UI da PoC não tem teste automatizado: só a conferência no navegador.
 
 ## O que não foi feito (depende de fora do repositório)
 

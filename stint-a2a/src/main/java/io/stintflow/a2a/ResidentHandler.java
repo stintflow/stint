@@ -132,6 +132,10 @@ public final class ResidentHandler implements TaskHandler {
                         throw failure(StandardType.RUNTIME, "the task of " + spec.id() + " was canceled");
                     }
                     case "input-required" -> {
+                        if (input == InputProvider.REMOTE) {
+                            task = await(ctx, endpoint, task, pushed, outcome);
+                            continue;
+                        }
                         JsonNode answer = awaitAnswer(ctx, endpoint, task, outcome);
                         task = client.send(endpoint, answer, task.id(), null, spec.bearer());
                         pushed = expect(task);

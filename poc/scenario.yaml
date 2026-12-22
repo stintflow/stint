@@ -1,0 +1,16 @@
+# The Stint side of the PoC (SDD S.19). Run it three ways:
+#   stint poc run poc/scenario.yaml                     (CLI)
+#   stint ui <workflows> --contract poc/contract.yaml --poc poc/scenario.yaml     (UI)
+#   Poc.run(Poc.Scenario.load(path, System::getenv))    (API)
+# Never write a token here: tokenEnv names the environment variable that holds it.
+workflows:
+  - ../examples/stint-example-send-report/src/main/resources/stint/workflows
+  - ../examples/stint-example-archive-report/src/main/resources/stint/workflows
+contract: contract.yaml
+start: reports:send-report
+input: {recipient: ops@example.com, subject: Weekly report, body: Synthetic text only.}
+fixtures: fixtures.json
+sensitivity: internal      # the PoC carries synthetic data only
+deadline: PT10M            # how long the human may take on the other side
+residents:
+  ops-claw: {task: send-email, tokenEnv: STINT_PEER_TOKEN}

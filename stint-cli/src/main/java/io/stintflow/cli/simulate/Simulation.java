@@ -57,6 +57,9 @@ import io.stintflow.spi.TaskResultHandler;
 import io.stintflow.spi.TaskTransport;
 import io.stintflow.spi.WorkflowRef;
 import io.stintflow.spi.wire.StintEvents;
+import io.stintflow.worker.TaskContext;
+import io.stintflow.worker.TaskFailure;
+import io.stintflow.worker.TaskHandler;
 
 /**
  * Runs a chain of definitions in memory (SDD 4.4, RF3): the engine, the in-memory state, timer and domain bus of
@@ -76,12 +79,30 @@ public final class Simulation {
     private final Set<String> missing = new TreeSet<>();
     private final AtomicLong sequence = new AtomicLong();
 
-    private Simulation() {
+    /**
+     * Tasks answered by a real handler instead of a fixture (SDD S.19): the handler of a resident agent, for one.
+     *
+     * @param byTask   the routing key of the task → what answers it
+     * @param deadline how long an attempt may take: handed to the handler as the deadline of the task
+     * @param level    the sensitivity of the data the chain carries, since a simulation has no policy to say it; {@code null} leaves it unsaid
+     */
+    public record Handlers(Map<String, TaskHandler> byTask, Duration deadline, io.stintflow.spi.Sensitivity level) {
+        public static final Handlers NONE = new Handlers(Map.of(), Duration.ofMinutes(5), null);
+    }
+
+    private final Handlers handlers;
+
+    private Simulation(Handlers handlers) {
+        this.handlers = handlers;
     }
 
     public static ObjectNode run(List<Path> paths, Trigger trigger, Path fixtures, Duration timeout) {
+        return run(paths, trigger, fixtures, timeout, Handlers.NONE);
+    }
+
+    public static ObjectNode run(List<Path> paths, Trigger trigger, Path fixtures, Duration timeout, Handlers handlers) {
         try {
-            return new Simulation().execute(paths, trigger, fixtures == null ? Map.of() : readFixtures(fixtures), timeout);
+            return new Simulation(handlers).execute(paths, trigger, fixtures == null ? Map.of() : readFixtures(fixtures), timeout);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
@@ -294,7 +315,7 @@ public final class Simulation {
     private final class FixtureTransport implements TaskTransport {
 
         private final Map<String, JsonNode> fixtures;
-        private volatile TaskResultHandler handler;
+        private volatile TaskResultHandler resultHandler;
 
         FixtureTransport(Map<String, JsonNode> fixtures) {
             this.fixtures = fixtures;
@@ -303,6 +324,10 @@ public final class Simulation {
         @Override
         public CompletionStage<Void> dispatch(TaskInvocation invocation) {
             String task = invocation.routingKey();
+            TaskHandler handler = handlers.byTask().get(task);
+            if (handler != null) {
+                return viaHandler(handler, invocation);
+            }
             JsonNode fixture = fixtures.get(task);
             String chain = invocation.lineage().chainId();
             ObjectNode step = step("task", task, chain);
@@ -327,12 +352,42 @@ public final class Simulation {
                 result = TaskResult.completed(invocation.correlationId(), fixture.path("output"));
             }
             TaskResult answer = result.withLineage(new Lineage(chain, invocation.correlationId(), null, null));
-            return CompletableFuture.runAsync(() -> handler.handle(answer));
+            return CompletableFuture.runAsync(() -> resultHandler.handle(answer));
+        }
+
+        /** A task a handler answers — slowly, perhaps: a human decides on the other side. The step is filled in when it ends. */
+        private CompletionStage<Void> viaHandler(TaskHandler answerer, TaskInvocation invocation) {
+            String task = invocation.routingKey();
+            String chain = invocation.lineage().chainId();
+            ObjectNode step = step("task", task, chain);
+            step.put("instanceId", invocation.workflowInstanceId());
+            step.put("attempt", invocation.attempt());
+            step.set("input", invocation.input());
+            step.put("via", "handler");
+            TaskContext ctx = new TaskContext(invocation.taskId(), invocation.workflowInstanceId(), invocation.correlationId(),
+                    invocation.attempt(), invocation.input(), invocation.definition(), chain, invocation.lineage(),
+                    java.time.Instant.now().plus(handlers.deadline()),
+                    invocation.sensitivity() != null ? invocation.sensitivity() : handlers.level(), null);
+            Lineage lineage = new Lineage(chain, invocation.correlationId(), null, null);
+            return CompletableFuture.runAsync(() -> {
+                TaskResult result;
+                try {
+                    JsonNode output = answerer.execute(ctx).toCompletableFuture().join();
+                    step.put("status", "COMPLETED");
+                    step.set("output", output);
+                    result = TaskResult.completed(invocation.correlationId(), output);
+                } catch (java.util.concurrent.CompletionException e) {
+                    ErrorInfo error = e.getCause() instanceof TaskFailure failure ? failure.toErrorInfo() : ErrorInfo.of(e.getCause());
+                    step.put("status", "FAILED").put("error", String.valueOf(error.detail()));
+                    result = TaskResult.failed(invocation.correlationId(), error);
+                }
+                resultHandler.handle(result.withLineage(lineage));
+            });
         }
 
         @Override
         public void onResult(TaskResultHandler handler) {
-            this.handler = handler;
+            this.resultHandler = handler;
         }
 
         @Override

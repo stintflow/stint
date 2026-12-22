@@ -356,11 +356,11 @@ function viewSimulacao() {
   const draw = () => {
     progress.textContent = simStep >= steps.length ? 'Cadeia concluída.' : `Passo ${simStep} de ${steps.length}`;
     list.replaceChildren(h('h2', { style: 'margin-bottom:6px' }, 'Linha do tempo'), ...steps.map((x, i) => h('div', { class: `tl${i < simStep ? '' : ' future'}` }, h('span', { class: 'dot' }),
-      h('span', { class: 'who mono' }, x.name ?? ''), tag(x.kind ?? ''), h('span', { class: 't' }, [x.status ? `[${x.status}]` : null, x.chainId ? `cadeia ${x.chainId}` : null].filter(Boolean).join(' · ')))));
+      h('span', { class: 'who mono' }, x.name ?? ''), tag(x.kind ?? ''), x.via === 'handler' ? tag('residente A2A', 'resident') : null, h('span', { class: 't' }, [x.status ? `[${x.status}]` : null, x.chainId ? `cadeia ${x.chainId}` : null].filter(Boolean).join(' · ')))));
   };
   const chains = [...new Set(steps.map((x) => x.chainId).filter(Boolean))];
   simStep = simStep || steps.length; draw();
-  return [h('div', {}, h('h1', {}, 'Simulação da cadeia'), h('p', { class: 'sub' }, 'O resultado real de uma simulação em memória; cada tarefa respondida por fixture.')),
+  return [h('div', {}, h('h1', {}, 'Simulação da cadeia'), h('p', { class: 'sub' }, 'O resultado real de uma execução em memória; cada tarefa é respondida por fixture ou, na PoC, por um residente A2A.')),
     h('div', { class: 'row' }, h('div', { class: 'card', style: 'flex:1 1 280px' }, h('div', { class: 'k' }, 'chainid'), h('div', { class: 'mono' }, chains.join(', ') || '—'),
       h('div', { class: 'pills', style: 'margin-top:10px' }, h('button', { type: 'button', class: 'primary', onclick: () => { simStep = Math.min(steps.length, simStep + 1); draw(); } }, 'Próximo passo'),
         h('button', { type: 'button', onclick: () => { simStep = steps.length; draw(); } }, 'Rodar tudo'), h('button', { type: 'button', onclick: () => { simStep = 0; draw(); } }, 'Reiniciar')), progress),
