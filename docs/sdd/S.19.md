@@ -39,3 +39,13 @@ Lido em `origin/main` do Qlawkus no commit `b059189` (o mesmo da análise), num 
 - **Cuidado do upstream:** `requestOwnerAction` é "para as frentes do próprio dono, nunca para uma tool"; o conector é código do fork, mas isso precisa ficar explícito. O prefixo `owner-action:` é recusado no caminho do modelo, então um prompt injection não forja o pedido.
 - **Endpoint direto sem passar pelo modelo (RF1):** o REST existente é `/api/chat` e `/api/chat/sync` (passam pelo modelo). O conector terá a sua própria rota A2A autenticada por token de serviço; `/run` do Telegram ainda precisa ser lido em `messaging`.
 - **Não confirmado:** SDK A2A (versão, licença, imagem nativa), suporte do `llama-server` ao `qwen4exp`, e se o Qlawkus builda aqui sem Docker.
+
+## Conector A2A de teste no fork (22/12/2026)
+
+Worktree `C:\dev\Qlawkus-a2a`, branch local `stint-a2a-poc` (commits `6199d254` testes e o seguinte, código), só no fork, sem push nem PR. Pacote `dev.omatheusmesmo.qlawkus.a2a` dentro de `client/runtime` (desvio da SDD, que previa uma extensão `qlawkus-a2a`: para um conector só de teste, a extensão Quarkus completa não se paga; o motivo fica aqui).
+
+- `A2aReviewEndpoint`: JSON-RPC `SendMessage`/`GetTask`/`CancelTask` e o Agent Card. A skill `review` exige `input.summary`: o cartão do dono mostra o resumo, nunca o corpo do input (RF4). Token de serviço por `Authorization: Bearer` (comparação em tempo constante); sem token, nada é registrado.
+- Estados: `PENDING` → `input-required`; `APPROVED`/`EXECUTING` → `working`; `EXECUTED` → `completed` com artefato `{decision: approved, requestId}`; `DENIED` → `rejected` (ou `canceled` se foi o `CancelTask`); `EXPIRED`/`FAILED`/`NEEDS_REVIEW` → `failed`, sem reexecutar.
+- `StintReviewAction` (`owner-action:stint-review`): o upstream decide só pelo dono e não acorda o modelo. `ApprovalReviewDesk` liga ao `ApprovalService` real. `A2aResource`: `/.well-known/agent-card.json` e `/a2a`, **desligadas** a menos que `qlawkus.a2a.token` e `qlawkus.a2a.owner-chat-id` estejam definidos (o token vem de variável de ambiente).
+- Testes: `A2aReviewEndpointTest` 12 (protocolo, com o Telegram mockado por uma mesa falsa) e `ApprovalReviewDeskTest` 4 (contra o `ApprovalService` real; o notificador que grava os cartões faz o papel do Telegram). Verdes. Não rodei a suíte inteira do Qlawkus nem subi a aplicação.
+- **Não verificado:** a rota JAX-RS (`A2aResource`) nunca foi exercitada: só compila. O Telegram real, o `/run`, o container e a aplicação rodando ainda não foram feitos. O formato do artefato (`decision`, `requestId`) difere do `answer.json` do cenário do Stint, que ainda espera `messageId`.
