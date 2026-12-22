@@ -43,11 +43,20 @@ public final class UiCommand implements Callable<Integer> {
     @Option(names = "--fixtures", paramLabel = "<file>", description = "The task fixtures of the simulation.")
     Path fixtures;
 
+    @Option(names = "--against", paramLabel = "<contract>", description = "An older contract to show the diff with.")
+    Path against;
+
+    @Option(names = "--blobstore", paramLabel = "<host:port>", description = "For the OpenShell policy of the residents.")
+    String blobstore;
+
+    @Option(names = "--stint", paramLabel = "<host:port>", description = "For the OpenShell policy of the residents.")
+    String stint;
+
     @Override
     public Integer call() throws InterruptedException {
         sources.load(spec);
         List<String> external = new ArrayList<>(sources.external);
-        try (UiServer ui = UiServer.start(sources.paths, external, sources.contract, port)) {
+        try (UiServer ui = UiServer.start(sources.paths, external, sources.contract, port, new UiServer.Options(against, blobstore, stint))) {
             if (start != null) {
                 JsonNode in = input == null ? null : new YAMLMapper().readTree(input.toFile());
                 ui.timeline(Simulation.run(sources.paths, new Simulation.Trigger(start, in, null), fixtures,

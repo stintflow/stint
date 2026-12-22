@@ -96,7 +96,7 @@ class UiViewsTest {
 
     private static JsonNode row(JsonNode rows, String id) {
         for (JsonNode row : rows) {
-            if (row.path("id").asText().equals(id)) {
+            if (row.path("id").asText(row.path("type").asText()).equals(id)) {
                 return row;
             }
         }
@@ -184,5 +184,17 @@ class UiViewsTest {
                     .POST(HttpRequest.BodyPublishers.ofString("x")).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as(path).isEqualTo(405);
         }
+    }
+
+    @Test
+    void a_contract_that_does_not_load_is_a_422_that_says_why_and_not_a_blank_page() throws Exception {
+        Path broken = Files.writeString(dir.resolve("broken.yaml"), "choreography: 1\ndomain: reports\nversion: nope\n");
+        ui = UiServer.start(List.of(Path.of(SEND)), List.of(), broken, 0);
+
+        HttpResponse<String> response = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ui.port() + "/api/overview")).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(422);
+        assertThat(mapper.readTree(response.body()).path("error").asText()).contains("version");
     }
 }

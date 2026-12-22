@@ -91,7 +91,7 @@ public final class ContractVerifier {
             }
         }
         for (Contract.Fact fact : contract.publishes().values()) {
-            if (!emitted.containsKey(fact.type())) {
+            if (!emitted.containsKey(fact.type()) && !hasNonWorkflowProducer(fact)) {
                 atContract("unemitted-type", Diagnostic.Severity.ERROR, "publishes " + fact.type(),
                         "no definition emits " + fact.type());
             }
@@ -399,8 +399,16 @@ public final class ContractVerifier {
         }
     }
 
+    /** An agent or a resident publishes its fact on its own: no definition emits it, and that is not a mistake (SDD 4.7, 4.8). */
+    private boolean hasNonWorkflowProducer(Contract.Fact fact) {
+        return fact.by().stream().anyMatch(p -> contract.participants().containsKey(p) && !"workflow".equals(contract.participants().get(p)));
+    }
+
     private void listed(Contract.Fact fact, String side, Map<String, Set<String>> actual, String role) {
         for (String definition : fact.by()) {
+            if (!"workflow".equals(contract.participants().get(definition)) && contract.participants().containsKey(definition)) {
+                continue; // an agent or a resident has no definition to be found in (SDD 4.7, 4.8)
+            }
             if (!actual.getOrDefault(fact.type(), Set.of()).contains(definition)) {
                 atContract("wrong-" + role, Diagnostic.Severity.ERROR, side + " " + fact.type(),
                         definition + " is not a " + role + " of " + fact.type());

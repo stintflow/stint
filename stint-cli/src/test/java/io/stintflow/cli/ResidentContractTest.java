@@ -82,7 +82,8 @@ class ResidentContractTest {
         CliTest.Run run = verify(file);
 
         assertThat(rules(run)).as(run.out() + run.err()).doesNotContain("invalid-contract", "resident-produces-undeclared",
-                "resident-consumes-undeclared", "resident-without-ceiling", "resident-block-outside-resident");
+                "resident-consumes-undeclared", "resident-without-ceiling", "resident-block-outside-resident",
+                "unemitted-type", "wrong-producer");
         String hash = stint("contract", "hash", file.toString()).out();
         assertThat(stint("contract", "hash", contract("o.yaml", RESIDENT.replace("triage-conflict", "other")).toString()).out())
                 .isNotEqualTo(hash);

@@ -38,6 +38,11 @@ public final class McpServer {
     private static final String PROTOCOL = "2025-06-18";
     private static final Set<String> KNOWN = Set.of("2024-11-05", "2025-03-26", "2025-06-18");
 
+    /** The tools this server offers, as name and description, for the page that lists them. */
+    public static List<Map<String, String>> tools() {
+        return TOOLS.stream().map(t -> Map.of("name", t.name(), "description", t.description())).toList();
+    }
+
     private record Tool(String name, String description, Map<String, String> properties, List<String> required) {
     }
 

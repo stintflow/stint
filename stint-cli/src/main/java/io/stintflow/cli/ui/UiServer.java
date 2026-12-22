@@ -44,18 +44,36 @@ public final class UiServer implements AutoCloseable {
     private final List<Path> paths;
     private final Externals externals;
     private final Path contract;
+    private final Options options;
     private volatile ObjectNode timeline;
 
-    private UiServer(HttpServer server, List<Path> paths, List<String> external, Path contract) {
+    /**
+     * What the extra screens need besides the definitions.
+     *
+     * @param against   an older contract to diff with, or {@code null}
+     * @param blobstore host:port the OpenShell policy lets a resident reach, or {@code null}
+     * @param stint     the same for the Stint route
+     */
+    public record Options(Path against, String blobstore, String stint) {
+        public static final Options NONE = new Options(null, null, null);
+    }
+
+    private UiServer(HttpServer server, List<Path> paths, List<String> external, Path contract, Options options) {
         this.server = server;
         this.paths = paths;
         this.externals = new Externals(external);
         this.contract = contract;
+        this.options = options;
     }
 
     public static UiServer start(List<Path> paths, List<String> external, Path contract, int port) throws IOException {
+        return start(paths, external, contract, port, Options.NONE);
+    }
+
+    public static UiServer start(List<Path> paths, List<String> external, Path contract, int port, Options options)
+            throws IOException {
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-        UiServer ui = new UiServer(http, List.copyOf(paths), external, contract);
+        UiServer ui = new UiServer(http, List.copyOf(paths), external, contract, options);
         http.createContext("/", ui::handle);
         http.start();
         return ui;
@@ -81,7 +99,7 @@ public final class UiServer implements AutoCloseable {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
-        try (exchange) {
+        try {
             if (!exchange.getRequestMethod().equals("GET")) {
                 exchange.getResponseHeaders().set("Allow", "GET");
                 send(exchange, 405, "text/plain", "method not allowed");
@@ -100,7 +118,13 @@ public final class UiServer implements AutoCloseable {
             Supplier<JsonNode> api = switch (path) {
                 case "/api/graph" -> this::graph;
                 case "/api/diagnostics" -> this::diagnostics;
-                case "/api/contract" -> this::contract;
+                case "/api/contract" -> () -> UiViews.contract(loaded());
+                case "/api/info" -> () -> UiViews.info(paths, contract);
+                case "/api/agents" -> () -> UiViews.agents(loaded());
+                case "/api/overview" -> () -> UiViews.overview(loaded());
+                case "/api/diff" -> () -> UiViews.diff(options.against() == null ? null : Contract.load(options.against()), loaded());
+                case "/api/export/asyncapi" -> () -> UiViews.asyncApi(loaded());
+                case "/api/export/openshell-policy" -> () -> UiViews.openShell(loaded(), options.blobstore(), options.stint());
                 case "/api/timeline" -> () -> timeline == null ? JsonNodeFactory.instance.nullNode() : timeline;
                 default -> null;
             };
@@ -109,10 +133,16 @@ public final class UiServer implements AutoCloseable {
                 return;
             }
             send(exchange, 200, "application/json", JSON.writeValueAsString(api.get()));
+        } catch (Contract.Invalid e) {
+            // the contract is the user's own file: saying why it does not load is the point of the page
+            send(exchange, 422, "application/json", JSON.writeValueAsString(
+                    JsonNodeFactory.instance.objectNode().put("error", e.getMessage())));
         } catch (RuntimeException e) {
             // never echo a path or a stack to the page
             exchange.getResponseHeaders().set("Content-Type", "text/plain");
             exchange.sendResponseHeaders(500, -1);
+        } finally {
+            exchange.close();
         }
     }
 
@@ -163,20 +193,7 @@ public final class UiServer implements AutoCloseable {
         return json;
     }
 
-    private JsonNode contract() {
-        if (contract == null) {
-            return JsonNodeFactory.instance.nullNode();
-        }
-        Contract loaded = Contract.load(contract);
-        ObjectNode json = JsonNodeFactory.instance.objectNode();
-        json.put("domain", loaded.domain()).put("version", loaded.version()).put("hash", loaded.contentHash());
-        ArrayNode publishes = json.putArray("publishes");
-        loaded.publishes().values().forEach(f -> publishes.addObject().put("type", f.type()));
-        ArrayNode consumes = json.putArray("consumes");
-        loaded.consumes().values().forEach(f -> consumes.addObject().put("type", f.type())
-                .put("from", f.from() == null ? "" : f.from()));
-        ArrayNode participants = json.putArray("participants");
-        loaded.participants().forEach((id, kind) -> participants.addObject().put("id", id).put("kind", kind));
-        return json;
+    private Contract loaded() {
+        return contract == null ? null : Contract.load(contract);
     }
 }
