@@ -50,7 +50,8 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
      * @param schemas the {@code document.metadata.x-stint-events} of the definition (SDD 4.2, RF2): fact type to the
      *                schema file it declares, relative to the definition
      */
-    public record Definition(String id, String namespace, String file, List<Event> events, Map<String, String> schemas) {
+    public record Definition(String id, String namespace, String file, List<Event> events, Map<String, String> schemas,
+            Integer concurrency, String join) {
     }
 
     private static final YAMLMapper YAML = new YAMLMapper();
@@ -159,7 +160,23 @@ public record Definitions(List<Definition> loaded, List<Diagnostic> diagnostics)
         collector.starts(definition);
         collector.visit(definition.root());
         loaded.add(new Definition(id, definition.ref().namespace(), name, events,
-                schemas(root, locations, name, diagnostics)));
+                schemas(root, locations, name, diagnostics), metadata(root, "x-stint-concurrency", JsonNode::isInt, JsonNode::asInt),
+                metadata(root, "x-stint-join", JsonNode::isTextual, JsonNode::asText)));
+    }
+
+    /** SDD 4.9: the first value of a {@code x-stint-*} metadata key anywhere in the definition, or {@code null}. */
+    private static <T> T metadata(JsonNode node, String key, java.util.function.Predicate<JsonNode> is,
+            java.util.function.Function<JsonNode, T> read) {
+        if (node.has(key) && is.test(node.get(key))) {
+            return read.apply(node.get(key));
+        }
+        for (JsonNode child : node) {
+            T found = metadata(child, key, is, read);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static Map<String, String> schemas(JsonNode root, YamlLocationIndex locations, String file,

@@ -91,6 +91,7 @@ public final class ContractVerifier {
         tools();
         launches();
         harnesses();
+        orchestration(definitions);
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
                 atContract("unknown-participant", Diagnostic.Severity.ERROR, "participant " + id,
@@ -174,6 +175,85 @@ public final class ContractVerifier {
                     .forEach(f -> atContract("agent-output-without-schema", Diagnostic.Severity.ERROR, key,
                             id + " produces " + f.type() + " with no schema, so the harness has nothing to validate it against"));
         });
+    }
+
+    /** SDD 4.9: subagents, fan-out and escalation against the parent, the workflow and the participants. */
+    private void orchestration(Definitions definitions) {
+        Contract.Orchestration o = contract.orchestration();
+        o.subagents().forEach((id, list) -> {
+            String key = "participant " + id;
+            if (!"agent".equals(contract.participants().get(id))) {
+                atContract("subagents-outside-agent", Diagnostic.Severity.ERROR, key, id + " is not an agent: only an agent has subagents");
+                return;
+            }
+            List<String> parentTools = contract.tools().getOrDefault(id, Contract.Tools.NONE).inline();
+            Contract.Harness parent = contract.harness().get(id);
+            io.stintflow.spi.Sensitivity parentCeiling = parent == null || parent.ceiling() == null
+                    ? io.stintflow.spi.Sensitivity.RESTRICTED : parent.ceiling();
+            long spent = 0;
+            for (Contract.Subagent sub : list) {
+                for (String tool : sub.tools()) {
+                    if (parentTools.stream().noneMatch(p -> covers(p, tool))) {
+                        atContract("subagent-tool-outside-parent", Diagnostic.Severity.ERROR, key,
+                                sub.id() + " has " + tool + ", which " + id + " does not have");
+                    }
+                }
+                if (sub.ceiling() != null && sub.ceiling().compareTo(parentCeiling) > 0) {
+                    atContract("subagent-ceiling-above-parent", Diagnostic.Severity.ERROR, key, sub.id() + " has a ceiling ("
+                            + sub.ceiling().wireName() + ") above its parent's (" + parentCeiling.wireName() + ")");
+                }
+                if (sub.nested()) {
+                    atContract("subagent-depth", Diagnostic.Severity.ERROR, key,
+                            sub.id() + " declares subagents of its own: the depth is 1");
+                }
+                if (sub.schema() == null) {
+                    atContract("subagent-output-without-schema", Diagnostic.Severity.ERROR, key,
+                            sub.id() + " has no produces.schema to validate its answer against");
+                }
+                spent += sub.budget();
+            }
+            if (parent != null && parent.budget() > 0 && spent > parent.budget()) {
+                atContract("subagent-budget-over-parent", Diagnostic.Severity.ERROR, key,
+                        "the subagents' budgets add up to " + spent + ", above the " + parent.budget() + " of " + id);
+            }
+        });
+        o.fanout().forEach((id, fanout) -> {
+            String key = "participant " + id;
+            Definitions.Definition definition = definitions.loaded().stream().filter(d -> d.id().equals(id)).findFirst()
+                    .orElse(null);
+            if (definition == null) {
+                atContract("fanout-unchecked", Diagnostic.Severity.WARNING, key,
+                        "no definition " + id + " to check the fanout against");
+                return;
+            }
+            int actual = definition.concurrency() == null ? 1 : definition.concurrency();
+            String join = definition.join() == null ? "all" : definition.join();
+            if (actual != fanout.concurrency() || !join.equals(fanout.join())) {
+                atContract("fanout-mismatch", Diagnostic.Severity.ERROR, key, "the contract says concurrency "
+                        + fanout.concurrency() + " and join " + fanout.join() + ", the workflow says " + actual + " and " + join);
+            }
+        });
+        o.escalation().forEach((id, escalation) -> {
+            if (!contract.participants().containsKey(escalation.to()) || escalation.to().equals(id)) {
+                atContract("escalation-unknown-target", Diagnostic.Severity.ERROR, "participant " + id,
+                        id + " escalates to " + escalation.to() + ", which is not another participant of the contract");
+            }
+        });
+    }
+
+    /** Holding {@code parent} is enough to hand {@code child} on (the same rule as the harness's {@code ToolSpec.covers}). */
+    private static boolean covers(String parent, String child) {
+        if (parent.equals(child)) {
+            return true;
+        }
+        if (parent.startsWith("write(") && child.startsWith("write(")) {
+            String p = parent.substring(6, parent.length() - 1);
+            return p.endsWith("**") && child.substring(6, child.length() - 1).startsWith(p.substring(0, p.length() - 2));
+        }
+        if (parent.startsWith("shell(") && child.startsWith("shell(")) {
+            return child.substring(6, child.length() - 1).startsWith(parent.substring(6, parent.length() - 1));
+        }
+        return false;
     }
 
     private static final Pattern TOOL = Pattern.compile("read|(write|shell|url)\\(.+\\)|mcp:.+");

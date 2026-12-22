@@ -39,6 +39,24 @@ public record ToolSpec(Kind kind, String argument) {
         return new ToolSpec(Kind.MCP, name);
     }
 
+    /**
+     * Whether holding this tool is enough to hand {@code child} to a subagent (SDD 4.9, RF1): the same tool; a write glob
+     * whose prefix, up to its {@code **}, contains the child's; a shell prefix the child's extends. Never anything wider.
+     */
+    public boolean covers(ToolSpec child) {
+        if (kind != child.kind) {
+            return false;
+        }
+        if (equals(child) || kind == Kind.READ) {
+            return true;
+        }
+        return switch (kind) {
+            case WRITE -> argument.endsWith("**") && child.argument.startsWith(argument.substring(0, argument.length() - 2));
+            case SHELL -> child.argument.startsWith(argument);
+            default -> false;
+        };
+    }
+
     @Override
     public String toString() {
         return switch (kind) {

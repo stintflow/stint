@@ -39,6 +39,7 @@ public final class ContractDiff {
         diff.tools(before, after);
         diff.launch(before, after);
         diff.harness(before, after);
+        diff.orchestration(before, after);
         return diff.changes;
     }
 
@@ -63,6 +64,60 @@ public final class ContractDiff {
             if (old.budget() > 0 && now.budget() > old.budget() || old.budget() == 0 && now.budget() > 0
                     && now.activation() != io.stintflow.spi.launch.Activation.LAZY) {
                 review(path, "the budget went from " + old.budget() + " to " + now.budget());
+            }
+        });
+    }
+
+    /** SDD 4.9: more helpers, more calls, more budget, a wider ceiling, more concurrency or an escalation that costs more is reviewed. */
+    private void orchestration(Contract before, Contract after) {
+        after.orchestration().subagents().forEach((id, list) -> {
+            List<Contract.Subagent> old = before.orchestration().subagents().getOrDefault(id, List.of());
+            String path = "participants." + id + ".subagents";
+            for (Contract.Subagent now : list) {
+                Contract.Subagent was = old.stream().filter(s -> s.id().equals(now.id())).findFirst().orElse(null);
+                if (was == null) {
+                    review(path, "the subagent " + now.id() + " was added");
+                    continue;
+                }
+                if (now.maxCalls() > was.maxCalls()) {
+                    review(path, now.id() + " may now be called " + now.maxCalls() + " times, not " + was.maxCalls());
+                }
+                if (now.budget() > was.budget()) {
+                    review(path, "the budget of " + now.id() + " went from " + was.budget() + " to " + now.budget());
+                }
+                if (!now.runtime().equals(was.runtime())) {
+                    review(path, "the runtime of " + now.id() + " changed to " + now.runtime());
+                }
+                io.stintflow.spi.Sensitivity from = was.ceiling() == null ? io.stintflow.spi.Sensitivity.INTERNAL : was.ceiling();
+                io.stintflow.spi.Sensitivity to = now.ceiling() == null ? io.stintflow.spi.Sensitivity.INTERNAL : now.ceiling();
+                if (to.compareTo(from) > 0) {
+                    review(path, "the ceiling of " + now.id() + " went from " + from.wireName() + " to " + to.wireName());
+                }
+                now.tools().stream().filter(t -> !was.tools().contains(t))
+                        .forEach(t -> review(path, now.id() + " got the tool " + t));
+            }
+        });
+        after.orchestration().fanout().forEach((id, now) -> {
+            Contract.Fanout was = before.orchestration().fanout().get(id);
+            if (was == null || now.concurrency() > was.concurrency()) {
+                review("participants." + id + ".fanout", "the concurrency is now " + now.concurrency());
+            }
+        });
+        after.orchestration().escalation().forEach((id, now) -> {
+            Contract.Escalation was = before.orchestration().escalation().get(id);
+            String path = "participants." + id + ".escalation";
+            if (was == null) {
+                review(path, "an escalation to " + now.to() + " was added");
+            } else {
+                if (now.maxCalls() > was.maxCalls()) {
+                    review(path, "the consultant may now be called " + now.maxCalls() + " times, not " + was.maxCalls());
+                }
+                if (!now.to().equals(was.to())) {
+                    review(path, "the consultant changed to " + now.to());
+                }
+                if (was.checkpoint() != null && now.checkpoint() == null) {
+                    review(path, "the checkpoint " + was.checkpoint() + " was removed");
+                }
             }
         });
     }

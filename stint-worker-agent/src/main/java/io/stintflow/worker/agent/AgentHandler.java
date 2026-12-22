@@ -89,7 +89,7 @@ public final class AgentHandler implements TaskHandler {
             return CompletableFuture.failedFuture(e);
         } finally {
             telemetry.record(new AgentRun(spec.id(), ctx.instanceId(), ctx.chainId(), seen[0], seen[1],
-                    (System.nanoTime() - started) / 1_000_000, outcome, transcript[0], tokens[0], tokens[1]));
+                    (System.nanoTime() - started) / 1_000_000, outcome, transcript[0], tokens[0], tokens[1], null));
         }
     }
 

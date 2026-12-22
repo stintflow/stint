@@ -44,6 +44,15 @@ public final class FixHints {
             Map.entry("harness-outside-agent", "Make the participant an agent, or move the harness to one."),
             Map.entry("agent-output-without-schema", "Add a schema to the fact the agent produces."),
             Map.entry("agent-without-ceiling", "Add ceiling: the highest level of data the agent may receive."),
+            Map.entry("subagent-tool-outside-parent", "Give the subagent only tools its parent has, or add the tool to the parent."),
+            Map.entry("subagent-ceiling-above-parent", "Lower the subagent's ceiling to the parent's or below."),
+            Map.entry("subagent-depth", "Remove the nested subagents: the depth is 1."),
+            Map.entry("subagent-budget-over-parent", "Make the subagents' budgets add up to no more than the parent's."),
+            Map.entry("subagent-output-without-schema", "Add produces: {schema: file} to the subagent."),
+            Map.entry("subagents-outside-agent", "Make the participant an agent, or move the subagents to one."),
+            Map.entry("fanout-mismatch", "Make x-stint-concurrency and x-stint-join in the workflow equal the contract's fanout."),
+            Map.entry("fanout-unchecked", "Declare the fanout on the workflow participant that owns the for, so it can be checked."),
+            Map.entry("escalation-unknown-target", "Escalate to another participant declared in the contract."),
             Map.entry("invalid-contract", "Fix the key the message names; a contract that does not load is refused whole."));
 
     private FixHints() {

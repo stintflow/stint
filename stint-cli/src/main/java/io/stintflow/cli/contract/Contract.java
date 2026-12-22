@@ -34,7 +34,7 @@ import io.stintflow.spi.wire.StintEvents;
 public record Contract(String file, String domain, String version, Map<String, Fact> publishes,
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
         Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes,
-        Map<String, Launch> launch, Map<String, Harness> harness) {
+        Map<String, Launch> launch, Map<String, Harness> harness, Orchestration orchestration) {
 
     /**
      * How a participant is brought up (SDD 4.6). Only what the contract states is here: a participant that says
@@ -47,6 +47,27 @@ public record Contract(String file, String domain, String version, Map<String, F
     }
 
     /**
+     * What a parent agent delegates (SDD 4.9): subagents of depth 1, fan-out and escalation, by participant id.
+     */
+    public record Orchestration(Map<String, List<Subagent>> subagents, Map<String, Fanout> fanout,
+            Map<String, Escalation> escalation) {
+        public static final Orchestration NONE = new Orchestration(Map.of(), Map.of(), Map.of());
+    }
+
+    /** @param nested the subagent declares subagents of its own (the lint refuses it: depth is 1) */
+    public record Subagent(String id, String role, String runtime, String model, List<String> tools,
+            io.stintflow.spi.Sensitivity ceiling, long budget, int maxCalls, JsonNode schema, boolean nested) {
+    }
+
+    /** @param join {@code all}, {@code any} or {@code quorum(n)} */
+    public record Fanout(int concurrency, String join) {
+    }
+
+    /** @param when attemptsExhausted or uncertainty */
+    public record Escalation(String when, String to, int maxCalls, String checkpoint) {
+    }
+
+    /**
      * What the harness of an agent participant runs (SDD 4.7, RF1).
      *
      * @param runtimes the CLIs it may run on, most preferred first
@@ -54,7 +75,8 @@ public record Contract(String file, String domain, String version, Map<String, F
      * @param network  {@code none} (the default) or {@code open}
      * @param ceiling  the highest level of data it may receive, or {@code null} when the contract does not say
      */
-    public record Harness(List<String> runtimes, String model, String network, io.stintflow.spi.Sensitivity ceiling) {
+    public record Harness(List<String> runtimes, String model, String network, io.stintflow.spi.Sensitivity ceiling,
+            long budget) {
         public static final List<String> RUNTIMES = List.of("claude-code", "codex", "copilot", "opencode",
                 "openai-compatible");
     }
@@ -170,12 +192,17 @@ public record Contract(String file, String domain, String version, Map<String, F
             Map<String, Tools> tools = new LinkedHashMap<>();
             Map<String, Launch> launch = new LinkedHashMap<>();
             Map<String, Harness> harness = new LinkedHashMap<>();
-            Map<String, String> participants = participants(root, tools, launch, harness);
+            Map<String, List<Subagent>> subagents = new LinkedHashMap<>();
+            Map<String, Fanout> fanout = new LinkedHashMap<>();
+            Map<String, Escalation> escalation = new LinkedHashMap<>();
+            Map<String, String> participants = participants(root, canonical, tools, launch, harness, subagents, fanout,
+                    escalation);
             Map<String, JsonNode> scopes = scopes(root);
             checkpoints(root);
             models(root);
             Tests tests = tests(root, canonical);
-            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch, harness);
+            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch, harness,
+                    new Orchestration(subagents, fanout, escalation));
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -275,13 +302,15 @@ public record Contract(String file, String domain, String version, Map<String, F
             return schema;
         }
 
-        private Map<String, String> participants(JsonNode root, Map<String, Tools> tools, Map<String, Launch> launch,
-                Map<String, Harness> harness) {
+        private Map<String, String> participants(JsonNode root, ObjectNode canonical, Map<String, Tools> tools,
+                Map<String, Launch> launch, Map<String, Harness> harness, Map<String, List<Subagent>> subagents,
+                Map<String, Fanout> fanout, Map<String, Escalation> escalation) {
             Map<String, String> participants = new LinkedHashMap<>();
             List<JsonNode> items = list(root, "participants");
             for (int i = 0; i < items.size(); i++) {
                 String pointer = "/participants/" + i;
-                object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm", "harness"));
+                object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm", "harness", "subagents", "fanout",
+                        "escalation"));
                 String id = items.get(i).path("id").asText("");
                 String kind = items.get(i).path("kind").asText("");
                 if (id.isBlank() || !KINDS.contains(kind) || participants.put(id, kind) != null) {
@@ -290,6 +319,16 @@ public record Contract(String file, String domain, String version, Map<String, F
                 lines.put("participant " + id, line(pointer));
                 if (items.get(i).has("activation") || items.get(i).has("budget") || items.get(i).has("prewarm")) {
                     launch.put(id, launch(items.get(i), pointer));
+                }
+                if (items.get(i).has("subagents")) {
+                    subagents.put(id, subagents(items.get(i).get("subagents"), pointer + "/subagents",
+                            canonical.path("participants").path(i).path("subagents")));
+                }
+                if (items.get(i).has("fanout")) {
+                    fanout.put(id, fanout(items.get(i).get("fanout"), pointer + "/fanout"));
+                }
+                if (items.get(i).has("escalation")) {
+                    escalation.put(id, escalation(items.get(i).get("escalation"), pointer + "/escalation"));
                 }
                 if (items.get(i).has("harness")) {
                     harness.put(id, harness(items.get(i).get("harness"), pointer + "/harness"));
@@ -301,9 +340,95 @@ public record Contract(String file, String domain, String version, Map<String, F
             return participants;
         }
 
+        /** SDD 4.9, RF1: the subagents of an agent; depth beyond 1 is parsed and refused by the lint. */
+        private List<Subagent> subagents(JsonNode node, String pointer, JsonNode canonicalList) {
+            if (!node.isArray()) {
+                throw invalid(pointer, where(pointer), "a list of subagents is expected");
+            }
+            List<Subagent> list = new ArrayList<>();
+            Set<String> ids = new java.util.HashSet<>();
+            for (int i = 0; i < node.size(); i++) {
+                JsonNode item = node.get(i);
+                String at = pointer + "/" + i;
+                object(item, at, Set.of("id", "role", "runtime", "model", "tools", "ceiling", "budget", "maxCalls", "produces",
+                        "subagents"));
+                String id = item.path("id").asText("");
+                if (id.isBlank() || !ids.add(id)) {
+                    throw invalid(at + "/id", where(at + "/id"), "a unique id is expected");
+                }
+                String role = item.path("role").asText("");
+                String runtime = item.path("runtime").asText("");
+                if (role.isBlank() || runtime.isBlank()) {
+                    throw invalid(at, where(at), "a role and a runtime are expected");
+                }
+                List<String> tools = new ArrayList<>();
+                if (!item.path("tools").isArray()) {
+                    throw invalid(at + "/tools", where(at + "/tools"), "a list of tools is expected");
+                }
+                item.get("tools").forEach(t -> tools.add(t.asText()));
+                if (!item.path("maxCalls").isInt() || item.get("maxCalls").asInt() < 1) {
+                    throw invalid(at + "/maxCalls", where(at + "/maxCalls"), "a whole number of at least 1 is expected");
+                }
+                long budget = 0;
+                if (item.has("budget")) {
+                    if (!item.get("budget").isIntegralNumber() || item.get("budget").asLong() < 1) {
+                        throw invalid(at + "/budget", where(at + "/budget"), "a whole number of at least 1 is expected");
+                    }
+                    budget = item.get("budget").asLong();
+                }
+                io.stintflow.spi.Sensitivity ceiling = null;
+                if (item.has("ceiling")) {
+                    ceiling = io.stintflow.spi.Sensitivity.parse(item.get("ceiling").asText("")).orElseThrow(() -> invalid(
+                            at + "/ceiling", where(at + "/ceiling"), "internal, confidential or restricted is expected"));
+                }
+                JsonNode schema = null;
+                if (item.has("produces")) {
+                    object(item.get("produces"), at + "/produces", Set.of("schema"));
+                    schema = schema(item.get("produces").path("schema").asText(""), at + "/produces/schema");
+                    if (canonicalList.path(i).path("produces") instanceof ObjectNode produces) {
+                        produces.set("schema", schema);
+                    }
+                }
+                list.add(new Subagent(id, role, runtime, item.path("model").asText(null), tools, ceiling, budget,
+                        item.get("maxCalls").asInt(), schema, item.has("subagents")));
+            }
+            return list;
+        }
+
+        /** SDD 4.9, RF4. */
+        private Fanout fanout(JsonNode node, String pointer) {
+            object(node, pointer, Set.of("concurrency", "join"));
+            if (!node.path("concurrency").isInt() || node.get("concurrency").asInt() < 1) {
+                throw invalid(pointer + "/concurrency", where(pointer + "/concurrency"),
+                        "a whole number of at least 1 is expected");
+            }
+            String join = node.path("join").asText("all");
+            if (!join.matches("all|any|quorum\\([1-9][0-9]*\\)")) {
+                throw invalid(pointer + "/join", where(pointer + "/join"), "all, any or quorum(n) is expected");
+            }
+            return new Fanout(node.get("concurrency").asInt(), join);
+        }
+
+        /** SDD 4.9, RF5. */
+        private Escalation escalation(JsonNode node, String pointer) {
+            object(node, pointer, Set.of("when", "to", "maxCalls", "checkpoint"));
+            String when = node.path("when").asText("");
+            if (!when.equals("attemptsExhausted") && !when.equals("uncertainty")) {
+                throw invalid(pointer + "/when", where(pointer + "/when"), "attemptsExhausted or uncertainty is expected");
+            }
+            if (node.path("to").asText("").isBlank()) {
+                throw invalid(pointer + "/to", where(pointer + "/to"), "the participant to escalate to is expected");
+            }
+            if (!node.path("maxCalls").isInt() || node.get("maxCalls").asInt() < 1) {
+                throw invalid(pointer + "/maxCalls", where(pointer + "/maxCalls"), "a whole number of at least 1 is expected");
+            }
+            return new Escalation(when, node.get("to").asText(), node.get("maxCalls").asInt(),
+                    node.has("checkpoint") ? node.get("checkpoint").asText() : null);
+        }
+
         /** SDD 4.7: fail closed on a harness the engine could not run. */
         private Harness harness(JsonNode node, String pointer) {
-            object(node, pointer, Set.of("runtimes", "model", "network", "ceiling"));
+            object(node, pointer, Set.of("runtimes", "model", "network", "ceiling", "budget"));
             List<String> runtimes = new ArrayList<>();
             if (!node.path("runtimes").isArray() || node.path("runtimes").isEmpty()) {
                 throw invalid(pointer + "/runtimes", where(pointer + "/runtimes"), "a list of runtimes is expected");
@@ -330,7 +455,14 @@ public record Contract(String file, String domain, String version, Map<String, F
                 ceiling = io.stintflow.spi.Sensitivity.parse(node.get("ceiling").asText("")).orElseThrow(() -> invalid(
                         pointer + "/ceiling", where(pointer + "/ceiling"), "internal, confidential or restricted is expected"));
             }
-            return new Harness(runtimes, model, network, ceiling);
+            long budget = 0;
+            if (node.has("budget")) {
+                if (!node.get("budget").isIntegralNumber() || node.get("budget").asLong() < 1) {
+                    throw invalid(pointer + "/budget", where(pointer + "/budget"), "a whole number of at least 1 is expected");
+                }
+                budget = node.get("budget").asLong();
+            }
+            return new Harness(runtimes, model, network, ceiling, budget);
         }
 
         /** SDD 4.6: fail closed on a form the launcher would not understand. */
