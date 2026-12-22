@@ -250,7 +250,7 @@ class AgentHandlerTest {
     void a_tool_the_level_does_not_allow_is_refused_before_the_run() {
         Scripted agent = new Scripted("scripted", inv -> answer("{\"title\":\"x\"}"));
 
-        ErrorInfo error = failure(handler(spec(List.of("read", "url(https://x.org/**)"), List.of(), Sensitivity.INTERNAL),
+        ErrorInfo error = failure(handler(spec(List.of("read", "url(https://x.org/**)"), List.of(), Sensitivity.RESTRICTED),
                 agent), ctx(input(), Sensitivity.CONFIDENTIAL));
 
         assertThat(error.type()).isEqualTo(ErrorInfo.StandardType.AUTHORIZATION.uri());
@@ -306,7 +306,13 @@ class AgentHandlerTest {
     void with_a_workspace_the_changes_leave_as_a_patch_in_the_blob_store() throws Exception {
         Path repo = repo();
         String base = git(repo, "rev-parse", "HEAD").trim();
+        List<String> payload = new ArrayList<>();
         Scripted agent = new Scripted("scripted", inv -> {
+            try {
+                payload.add(Files.readString(inv.inputFile()));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
             write(inv.workdir().resolve("docs/adr/0001.md"), "decision");
             return answer("{\"title\":\"x\"}");
         });
@@ -320,7 +326,7 @@ class AgentHandlerTest {
         assertThat(result.path("patch").path("files").get(0).asText()).isEqualTo("docs/adr/0001.md");
         URI ref = URI.create(result.path("patch").path("ref").asText());
         assertThat(new String(blobs.data.get(ref), StandardCharsets.UTF_8)).contains("decision");
-        assertThat(Files.readString(agent.runs.get(0).inputFile())).doesNotContain("workspace");
+        assertThat(payload.get(0)).doesNotContain("workspace");
         assertThat(git(repo, "status", "--porcelain")).isBlank();
     }
 

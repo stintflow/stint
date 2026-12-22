@@ -90,6 +90,7 @@ public final class ContractVerifier {
         tests();
         tools();
         launches();
+        harnesses();
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
                 atContract("unknown-participant", Diagnostic.Severity.ERROR, "participant " + id,
@@ -147,6 +148,31 @@ public final class ContractVerifier {
                         "prewarm: next only applies to a lazy participant, and " + id + " is "
                                 + launch.activation().name().toLowerCase());
             }
+        });
+    }
+
+    /** SDD 4.7: a harness belongs to an agent, runs on a runtime the engine knows, and has a schema to validate against. */
+    private void harnesses() {
+        contract.harness().forEach((id, harness) -> {
+            String key = "participant " + id;
+            if (!"agent".equals(contract.participants().get(id))) {
+                atContract("harness-outside-agent", Diagnostic.Severity.ERROR, key,
+                        id + " is not an agent: only an agent has a harness");
+                return;
+            }
+            for (String runtime : harness.runtimes()) {
+                if (!Contract.Harness.RUNTIMES.contains(runtime)) {
+                    atContract("unknown-runtime", Diagnostic.Severity.ERROR, key, runtime + " is not a runtime of the harness ("
+                            + String.join(", ", Contract.Harness.RUNTIMES) + ")");
+                }
+            }
+            if (harness.ceiling() == null) {
+                atContract("agent-without-ceiling", Diagnostic.Severity.WARNING, key,
+                        id + " declares no ceiling, so it would take data of any level");
+            }
+            contract.publishes().values().stream().filter(f -> f.by().contains(id) && f.schema() == null)
+                    .forEach(f -> atContract("agent-output-without-schema", Diagnostic.Severity.ERROR, key,
+                            id + " produces " + f.type() + " with no schema, so the harness has nothing to validate it against"));
         });
     }
 

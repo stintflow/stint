@@ -34,7 +34,7 @@ import io.stintflow.spi.wire.StintEvents;
 public record Contract(String file, String domain, String version, Map<String, Fact> publishes,
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
         Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes,
-        Map<String, Launch> launch) {
+        Map<String, Launch> launch, Map<String, Harness> harness) {
 
     /**
      * How a participant is brought up (SDD 4.6). Only what the contract states is here: a participant that says
@@ -44,6 +44,19 @@ public record Contract(String file, String domain, String version, Map<String, F
      * @param prewarm bring the next participant of the chain up while this one runs
      */
     public record Launch(Activation activation, int budget, boolean prewarm) {
+    }
+
+    /**
+     * What the harness of an agent participant runs (SDD 4.7, RF1).
+     *
+     * @param runtimes the CLIs it may run on, most preferred first
+     * @param model    a configuration reference (never a fixed model name), or {@code null}
+     * @param network  {@code none} (the default) or {@code open}
+     * @param ceiling  the highest level of data it may receive, or {@code null} when the contract does not say
+     */
+    public record Harness(List<String> runtimes, String model, String network, io.stintflow.spi.Sensitivity ceiling) {
+        public static final List<String> RUNTIMES = List.of("claude-code", "codex", "copilot", "opencode",
+                "openai-compatible");
     }
 
     /**
@@ -156,12 +169,13 @@ public record Contract(String file, String domain, String version, Map<String, F
             Map<String, Fact> consumes = facts(root, canonical, "consumes", "consumedBy", true);
             Map<String, Tools> tools = new LinkedHashMap<>();
             Map<String, Launch> launch = new LinkedHashMap<>();
-            Map<String, String> participants = participants(root, tools, launch);
+            Map<String, Harness> harness = new LinkedHashMap<>();
+            Map<String, String> participants = participants(root, tools, launch, harness);
             Map<String, JsonNode> scopes = scopes(root);
             checkpoints(root);
             models(root);
             Tests tests = tests(root, canonical);
-            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch);
+            return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch, harness);
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -261,12 +275,13 @@ public record Contract(String file, String domain, String version, Map<String, F
             return schema;
         }
 
-        private Map<String, String> participants(JsonNode root, Map<String, Tools> tools, Map<String, Launch> launch) {
+        private Map<String, String> participants(JsonNode root, Map<String, Tools> tools, Map<String, Launch> launch,
+                Map<String, Harness> harness) {
             Map<String, String> participants = new LinkedHashMap<>();
             List<JsonNode> items = list(root, "participants");
             for (int i = 0; i < items.size(); i++) {
                 String pointer = "/participants/" + i;
-                object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm"));
+                object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm", "harness"));
                 String id = items.get(i).path("id").asText("");
                 String kind = items.get(i).path("kind").asText("");
                 if (id.isBlank() || !KINDS.contains(kind) || participants.put(id, kind) != null) {
@@ -276,11 +291,46 @@ public record Contract(String file, String domain, String version, Map<String, F
                 if (items.get(i).has("activation") || items.get(i).has("budget") || items.get(i).has("prewarm")) {
                     launch.put(id, launch(items.get(i), pointer));
                 }
+                if (items.get(i).has("harness")) {
+                    harness.put(id, harness(items.get(i).get("harness"), pointer + "/harness"));
+                }
                 if (items.get(i).has("tools")) {
                     tools.put(id, tools(items.get(i).get("tools"), pointer + "/tools"));
                 }
             }
             return participants;
+        }
+
+        /** SDD 4.7: fail closed on a harness the engine could not run. */
+        private Harness harness(JsonNode node, String pointer) {
+            object(node, pointer, Set.of("runtimes", "model", "network", "ceiling"));
+            List<String> runtimes = new ArrayList<>();
+            if (!node.path("runtimes").isArray() || node.path("runtimes").isEmpty()) {
+                throw invalid(pointer + "/runtimes", where(pointer + "/runtimes"), "a list of runtimes is expected");
+            }
+            for (JsonNode runtime : node.get("runtimes")) {
+                if (!runtime.isTextual() || runtime.asText().isBlank()) {
+                    throw invalid(pointer + "/runtimes", where(pointer + "/runtimes"), "a runtime name is expected");
+                }
+                runtimes.add(runtime.asText());
+            }
+            String model = null;
+            if (node.has("model")) {
+                if (!node.get("model").isTextual() || node.get("model").asText().isBlank()) {
+                    throw invalid(pointer + "/model", where(pointer + "/model"), "a configuration reference is expected");
+                }
+                model = node.get("model").asText();
+            }
+            String network = node.path("network").asText("none");
+            if (!network.equals("none") && !network.equals("open")) {
+                throw invalid(pointer + "/network", where(pointer + "/network"), "none or open is expected");
+            }
+            io.stintflow.spi.Sensitivity ceiling = null;
+            if (node.has("ceiling")) {
+                ceiling = io.stintflow.spi.Sensitivity.parse(node.get("ceiling").asText("")).orElseThrow(() -> invalid(
+                        pointer + "/ceiling", where(pointer + "/ceiling"), "internal, confidential or restricted is expected"));
+            }
+            return new Harness(runtimes, model, network, ceiling);
         }
 
         /** SDD 4.6: fail closed on a form the launcher would not understand. */

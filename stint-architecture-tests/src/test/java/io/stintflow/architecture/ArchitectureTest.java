@@ -45,7 +45,7 @@ class ArchitectureTest {
                 "io.stintflow.knowledge", "io.stintflow.knowledge.inmemory", "io.stintflow.knowledge.schema",
                 "io.stintflow.knowledge.extraction",
                 "io.stintflow.worker.redaction", "io.stintflow.worker.transcription",
-                "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge",
+                "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge", "io.stintflow.worker.agent",
                 "io.stintflow.knowledge.inspector", "io.stintflow.cli.analysis"}) {
             assertThat(classes.that(DescribedPredicate.describe(pkg, (JavaClass c) -> c.getPackageName().equals(pkg))))
                     .as("classes imported from %s", pkg).isNotEmpty();
@@ -164,6 +164,22 @@ class ArchitectureTest {
                     "io.stintflow.dsl..", "io.stintflow.worker")
             .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.worker.transcription..",
                     "io.stintflow.worker.publishing..");
+
+    /**
+     * SDD 4.7, sec. 4: the agent harness depends on the worker SDK and the wire, never on the engine, the CLI or an AI
+     * library; the engine side and the plain worker SDK do not depend on it.
+     */
+    @ArchTest
+    static final ArchRule the_agent_harness_does_not_depend_on_the_engine_the_cli_or_ai_libs = noClasses()
+            .that().resideInAnyPackage("io.stintflow.worker.agent..")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.core..", "io.stintflow.cli..", "picocli..",
+                    "dev.langchain4j..", "io.quarkiverse.langchain4j..", "software.amazon..", "io.opentelemetry..");
+
+    @ArchTest
+    static final ArchRule engine_side_and_worker_sdk_do_not_depend_on_the_agent_harness = noClasses()
+            .that().resideInAnyPackage("io.stintflow.spi..", "io.stintflow.wire..", "io.stintflow.core..",
+                    "io.stintflow.dsl..", "io.stintflow.worker")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.worker.agent..");
 
     @ArchTest
     static final ArchRule engine_side_and_worker_sdk_do_not_depend_on_the_redactor = noClasses()

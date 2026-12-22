@@ -40,6 +40,10 @@ public final class FixHints {
                     + "approval and compensation."),
             Map.entry("activation-without-budget", "Add a budget: how many of the participant may run at once."),
             Map.entry("prewarm-without-lazy", "Remove prewarm, or make the participant lazy."),
+            Map.entry("unknown-runtime", "Use one of claude-code, codex, copilot, opencode, openai-compatible."),
+            Map.entry("harness-outside-agent", "Make the participant an agent, or move the harness to one."),
+            Map.entry("agent-output-without-schema", "Add a schema to the fact the agent produces."),
+            Map.entry("agent-without-ceiling", "Add ceiling: the highest level of data the agent may receive."),
             Map.entry("invalid-contract", "Fix the key the message names; a contract that does not load is refused whole."));
 
     private FixHints() {

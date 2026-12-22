@@ -38,6 +38,7 @@ public final class ContractDiff {
         diff.tests(before.tests(), after.tests());
         diff.tools(before, after);
         diff.launch(before, after);
+        diff.harness(before, after);
         return diff.changes;
     }
 
@@ -62,6 +63,28 @@ public final class ContractDiff {
             if (old.budget() > 0 && now.budget() > old.budget() || old.budget() == 0 && now.budget() > 0
                     && now.activation() != io.stintflow.spi.launch.Activation.LAZY) {
                 review(path, "the budget went from " + old.budget() + " to " + now.budget());
+            }
+        });
+    }
+
+    /** SDD 4.7: an agent that can run on more runtimes, take data of a higher level or reach the network is reviewed. */
+    private void harness(Contract before, Contract after) {
+        after.harness().forEach((id, now) -> {
+            Contract.Harness old = before.harness().get(id);
+            String path = "participants." + id + ".harness";
+            if (old == null) {
+                review(path, "the harness was declared");
+                return;
+            }
+            now.runtimes().stream().filter(r -> !old.runtimes().contains(r))
+                    .forEach(r -> review(path, "the runtime " + r + " was added"));
+            io.stintflow.spi.Sensitivity from = old.ceiling() == null ? io.stintflow.spi.Sensitivity.RESTRICTED : old.ceiling();
+            io.stintflow.spi.Sensitivity to = now.ceiling() == null ? io.stintflow.spi.Sensitivity.RESTRICTED : now.ceiling();
+            if (to.compareTo(from) > 0) {
+                review(path, "the ceiling went from " + from.wireName() + " to " + to.wireName());
+            }
+            if (old.network().equals("none") && now.network().equals("open")) {
+                review(path, "the network was opened");
             }
         });
     }
