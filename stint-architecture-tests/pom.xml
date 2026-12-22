@@ -107,6 +107,10 @@
             <groupId>io.github.stintflow</groupId>
             <artifactId>stint-worker-agent</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-worker-agent-local</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>
