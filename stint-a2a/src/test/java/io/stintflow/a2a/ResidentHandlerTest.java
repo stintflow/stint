@@ -77,7 +77,7 @@ class ResidentHandlerTest {
                 return FakeA2a.task("t-1", "canceled");
             }
             int i = gets.getAndIncrement();
-            return then[Math.min(i, then.length - 1)];
+            return then.length == 0 ? first : then[Math.min(i, then.length - 1)];
         };
     }
 
