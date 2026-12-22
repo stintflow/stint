@@ -250,4 +250,36 @@ class ResidentHandlerTest {
             assertThat(record.toString()).doesNotContain("SECRET-CONFLICT");
         }
     }
+
+    /** SDD S.19, CA2: a review task nobody answers expires, is cancelled remotely, and is not sent again. */
+    @Test
+    void a_review_nobody_answers_expires_and_the_task_is_not_sent_twice() throws Exception {
+        try (FakeA2a remote = new FakeA2a()) {
+            remote.answer((method, params) -> method.equals("CancelTask") ? FakeA2a.task("t-1", "canceled")
+                    : FakeA2a.inputRequired("t-1", "{\"question\":\"approve the plan?\"}"));
+            ResidentHandler handler = new ResidentHandler(spec(remote, Duration.ofMillis(20), false), new A2aClient(), null,
+                    question -> new CompletableFuture<>(), log);
+
+            ErrorInfo error = failure(handler.execute(ctx(Instant.now().plusMillis(300), Sensitivity.INTERNAL)));
+
+            assertThat(error.type()).isEqualTo(ErrorInfo.TYPE_TIMEOUT);
+            assertThat(remote.calls("SendMessage")).hasSize(1);
+            assertThat(remote.calls("CancelTask")).hasSize(1);
+        }
+    }
+
+    /** SDD S.19, CA2: a review that fell into NEEDS_REVIEW (the remote says failed) is an error, never a rerun. */
+    @Test
+    void a_review_that_failed_remotely_is_not_run_again() throws Exception {
+        try (FakeA2a remote = new FakeA2a()) {
+            remote.answer(script(FakeA2a.task("t-1", "failed")));
+            ResidentHandler handler = new ResidentHandler(spec(remote, Duration.ofMillis(20), false), new A2aClient(), null,
+                    q -> CompletableFuture.completedFuture(Json.obj()), log);
+
+            ErrorInfo error = failure(handler.execute(ctx(null, Sensitivity.INTERNAL)));
+
+            assertThat(error.type()).isEqualTo(ErrorInfo.TYPE_RUNTIME);
+            assertThat(remote.calls("SendMessage")).hasSize(1);
+        }
+    }
 }
