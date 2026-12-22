@@ -29,3 +29,13 @@ Conferido à mão contra um servidor A2A falso em Python (fora do repositório):
 ## O que não foi feito (depende de fora do repositório)
 
 Conector `qlawkus-a2a` e cartões no Telegram (RF2, RF4), início determinístico por `/run` (RF1), pipeline de agentes com Claude Code, Qwen4 e LFM3 (RF6, RF7), traces (RF10), varredura de segredos (CA8), regressão do sandbox (CA10) e a rodada real. O contrato ainda não amarra um ponto humano a um step do workflow: hoje ele é declarado no participante, e quem o executa é o handler residente com o prazo da instância.
+
+## Questões em aberto da S.19 §10, lidas no código do Qlawkus (22/12/2026)
+
+Lido em `origin/main` do Qlawkus no commit `b059189` (o mesmo da análise), num worktree local `C:\dev\Qlawkus-a2a`, branch `stint-a2a-poc`. O clone original do Kayan (`C:\dev\Qlawkus`, `main` 653 commits atrás, 76 alterações locais) não foi alterado; só recebeu um `git fetch`. Nada vai para o repositório deles.
+
+- **Aprovações existem no upstream** (`ApprovalService`, `ApprovalStore` com `find`/`transition`/`list`, cartões com botões no Telegram, `/approve` e `/deny`, `NEEDS_REVIEW` sem reexecutar). O clone antigo não as tinha.
+- **Encaixe do conector (proposta, não implementada):** uma `OwnerAction` de nome `owner-action:stint-review`. O upstream a decide só pelo dono e **não acorda o modelo**. A skill `review` do conector abre o pedido com `ApprovalGate.requestOwnerAction(action, argumentos, previa, origem)`, com a origem apontando para o chat do dono, e o estado da task A2A sai do estado do pedido: `PENDING` → `input-required`; `EXECUTED` → `completed`; `DENIED` → `rejected`; `EXPIRED`, `FAILED` ou `NEEDS_REVIEW` → falha.
+- **Cuidado do upstream:** `requestOwnerAction` é "para as frentes do próprio dono, nunca para uma tool"; o conector é código do fork, mas isso precisa ficar explícito. O prefixo `owner-action:` é recusado no caminho do modelo, então um prompt injection não forja o pedido.
+- **Endpoint direto sem passar pelo modelo (RF1):** o REST existente é `/api/chat` e `/api/chat/sync` (passam pelo modelo). O conector terá a sua própria rota A2A autenticada por token de serviço; `/run` do Telegram ainda precisa ser lido em `messaging`.
+- **Não confirmado:** SDK A2A (versão, licença, imagem nativa), suporte do `llama-server` ao `qwen4exp`, e se o Qlawkus builda aqui sem Docker.
