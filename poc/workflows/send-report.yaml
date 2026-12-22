@@ -1,0 +1,40 @@
+# PoC copy of the send-report example (SDD S.19): the task input carries a 'summary', the only text the resident agent shows its owner.
+# CNCF Serverless Workflow definition for the send-report flow (SDD 1.4, CA2/CA3; SDD 2.2, CA8).
+# 'schedule' is supported since SDD 2.4 (a five-field cron, UTC unless document.metadata sets the Stint
+# extension 'stint.schedule.timezone'). The 'emit' task is supported since SDD 2.2: it publishes
+# 'report-sent' on the domain channel after 'sendEmail'; any workflow may react to that fact (SDD 2.6).
+document:
+  dsl: '1.0.0'
+  namespace: reports
+  name: send-report
+  version: '1.0.0'
+schedule:
+  cron: '0 9 * * MON'
+do:
+  # SDD 2.6, sec. 8f: a cron run has no input of its own (it starts with [the synthetic schedule event]),
+  # so the report falls back to defaults declared here; a programmatic start passes its own object.
+  - prepare:
+      set: '${ if ($workflow.input | type) == "object" then $workflow.input else {recipient: "reports@stintflow.io", subject: "Weekly report", body: "Scheduled run"} end }'
+      export:
+        as: '${ . }'
+
+  - sendEmail:
+      call: remote
+      with:
+        task: send-email      # routing key -> CloudEvent subject -> selects the worker
+        input:
+          summary: '${ "Send the report - " + $context.subject }'   # what the owner is shown (PoC); never the body
+          to: ${ $context.recipient }
+          subject: ${ $context.subject }
+          body: ${ $context.body }
+      export:
+        as: '${ $context + {messageId} }'
+      # output: { messageId: "..." } merged into $context
+
+  - reportSent:
+      emit:
+        event:
+          with:
+            source: https://stintflow.io/reports/send-report
+            type: io.stintflow.reports.report-sent.v1
+            data: ${ $context }

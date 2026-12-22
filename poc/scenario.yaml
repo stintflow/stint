@@ -4,7 +4,7 @@
 #   Poc.run(Poc.Scenario.load(path, System::getenv))    (API)
 # Never write a token here: tokenEnv names the environment variable that holds it.
 workflows:
-  - ../examples/stint-example-send-report/src/main/resources/stint/workflows
+  - workflows
   - ../examples/stint-example-archive-report/src/main/resources/stint/workflows
 contract: contract.yaml
 start: reports:send-report

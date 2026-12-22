@@ -48,4 +48,15 @@ Worktree `C:\dev\Qlawkus-a2a`, branch local `stint-a2a-poc` (commits `6199d254` 
 - Estados: `PENDING` → `input-required`; `APPROVED`/`EXECUTING` → `working`; `EXECUTED` → `completed` com artefato `{decision: approved, requestId}`; `DENIED` → `rejected` (ou `canceled` se foi o `CancelTask`); `EXPIRED`/`FAILED`/`NEEDS_REVIEW` → `failed`, sem reexecutar.
 - `StintReviewAction` (`owner-action:stint-review`): o upstream decide só pelo dono e não acorda o modelo. `ApprovalReviewDesk` liga ao `ApprovalService` real. `A2aResource`: `/.well-known/agent-card.json` e `/a2a`, **desligadas** a menos que `qlawkus.a2a.token` e `qlawkus.a2a.owner-chat-id` estejam definidos (o token vem de variável de ambiente).
 - Testes: `A2aReviewEndpointTest` 12 (protocolo, com o Telegram mockado por uma mesa falsa) e `ApprovalReviewDeskTest` 4 (contra o `ApprovalService` real; o notificador que grava os cartões faz o papel do Telegram). Verdes. Não rodei a suíte inteira do Qlawkus nem subi a aplicação.
-- **Não verificado:** a rota JAX-RS (`A2aResource`) nunca foi exercitada: só compila. O Telegram real, o `/run`, o container e a aplicação rodando ainda não foram feitos. O formato do artefato (`decision`, `requestId`) difere do `answer.json` do cenário do Stint, que ainda espera `messageId`.
+- **Não verificado:** o Telegram real, o `/run`, o container e o app completo do Qlawkus (precisa de Postgres; o Docker não sobe aqui). A suíte inteira do Qlawkus não foi rodada.
+
+### Rodada com HTTP real, cartão mockado (22/12/2026)
+
+`A2aHttpLiveTest` (em `client/deployment`) sobe a extensão real do Qlawkus (Quarkus 4.0.1, sem banco) na porta 8091 com `qlawkus.a2a.token` vindo de `STINT_PEER_TOKEN`. Com `-Dstint.live=true` o teste fica no ar e o Stint roda contra ele. O botão do Telegram foi substituído pela rota admin real, `POST /api/admin/approvals/{id}/approve|deny` (auth básica do teste).
+
+- Verificado, aprovação: `stint poc run` enviou `SendMessage` com Bearer; o Qlawkus abriu a aprovação `owner-action:stint-review` com o texto "Stint review: Send the report - Weekly report (instance …)", sem o corpo; o Stint esperou em `input-required`; depois de `approve` a task virou `completed` com `{decision: approved, requestId}` e a cadeia terminou (send-report e archive-report `COMPLETED`). A aprovação ficou `EXECUTED`.
+- Verificado, negação: depois de `deny` o Stint falhou a cadeia com "ops-claw rejected the task" (403).
+- Verificado: o cartão do agente e a recusa sem chave por HTTP real.
+- Ajustes que a rodada exigiu: o `answer.json` agora exige `{decision: approved}` (um `enum`, porque o `const` está fora do subconjunto do Stint); o workflow do exemplo não escreve `summary`, então a PoC usa a cópia `poc/workflows/send-report.yaml`, que acrescenta `summary` ao input da task `send-email`. O conector continua recusando task sem `summary`.
+- Limite: o resultado `{decision, requestId}` não tem `messageId`; o `export` do workflow grava `messageId: null` no contexto. É um resto do exemplo de e-mail, não do conector.
+- Continua não verificado: Telegram real, formato do A2A contra um servidor 1.0 de terceiros (o conector e o cliente seguem o mesmo vocabulário da SDD, escritos por nós).
