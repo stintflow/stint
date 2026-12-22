@@ -49,6 +49,8 @@ public final class FixHints {
             Map.entry("card-protocol-unsupported", "Use a resident that speaks A2A 1.x."),
             Map.entry("card-skill-missing", "Name a skill the card lists, or add it to the resident."),
             Map.entry("card-unsigned", "Have the resident sign its card, or drop --require-signed-cards."),
+            Map.entry("human-point-without-timeout", "Add timeout, an ISO-8601 duration like PT30M."),
+            Map.entry("human-point-without-exit", "Add onTimeout: deny, escalate or abort."),
             Map.entry("harness-outside-agent", "Make the participant an agent, or move the harness to one."),
             Map.entry("agent-output-without-schema", "Add a schema to the fact the agent produces."),
             Map.entry("agent-without-ceiling", "Add ceiling: the highest level of data the agent may receive."),

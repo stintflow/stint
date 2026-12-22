@@ -132,8 +132,7 @@ public final class ResidentHandler implements TaskHandler {
                         throw failure(StandardType.RUNTIME, "the task of " + spec.id() + " was canceled");
                     }
                     case "input-required" -> {
-                        JsonNode answer = input.answer(task.question() == null ? Json.obj() : task.question())
-                                .toCompletableFuture().join();
+                        JsonNode answer = awaitAnswer(ctx, endpoint, task, outcome);
                         task = client.send(endpoint, answer, task.id(), null, spec.bearer());
                         pushed = expect(task);
                         continue;
@@ -152,6 +151,34 @@ public final class ResidentHandler implements TaskHandler {
                 receiver.forget(task.id());
             }
         }
+    }
+
+    /** The human's answer to an {@code input-required} task, awaited only until the deadline or the cancellation of the instance. */
+    private JsonNode awaitAnswer(TaskContext ctx, URI endpoint, RemoteTask task, String[] outcome) {
+        CompletableFuture<JsonNode> answer = input.answer(task.question() == null ? Json.obj() : task.question())
+                .toCompletableFuture();
+        while (!answer.isDone()) {
+            if (cancelled.containsKey(ctx.instanceId())) {
+                outcome[0] = "canceled";
+                throw failure(StandardType.RUNTIME, "the instance was canceled, and so was the task of " + spec.id());
+            }
+            if (ctx.deadline() != null && !Instant.now().isBefore(ctx.deadline())) {
+                outcome[0] = "timeout";
+                try {
+                    client.cancel(endpoint, task.id(), spec.bearer());
+                } catch (A2aException e) {
+                    // the timeout is reported either way
+                }
+                throw failure(StandardType.TIMEOUT, "nobody answered " + spec.id() + " in time");
+            }
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw failure(StandardType.RUNTIME, "interrupted while waiting for the answer to " + spec.id());
+            }
+        }
+        return answer.join();
     }
 
     private CompletableFuture<RemoteTask> expect(RemoteTask task) {

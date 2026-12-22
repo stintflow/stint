@@ -109,6 +109,7 @@ public final class ContractVerifier {
         launches();
         harnesses();
         residents();
+        humanPoints();
         orchestration(definitions);
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
@@ -168,6 +169,21 @@ public final class ContractVerifier {
                                 + launch.activation().name().toLowerCase());
             }
         });
+    }
+
+    /** SDD S.19, RF3, CA4: a point where a person decides says how long it waits and what happens when nobody answers. */
+    private void humanPoints() {
+        contract.humanPoints().forEach((id, points) -> points.forEach(point -> {
+            String key = "participant " + id;
+            if (point.timeout() == null) {
+                atContract("human-point-without-timeout", Diagnostic.Severity.ERROR, key,
+                        "the human point " + point.id() + " of " + id + " does not say how long it waits");
+            }
+            if (point.onTimeout() == null) {
+                atContract("human-point-without-exit", Diagnostic.Severity.ERROR, key, "the human point " + point.id() + " of "
+                        + id + " does not say what happens when nobody answers (deny, escalate or abort)");
+            }
+        }));
     }
 
     /** SDD 4.8: a resident keeps to its types, takes data up to a ceiling, and — when asked — its card says what the contract says. */

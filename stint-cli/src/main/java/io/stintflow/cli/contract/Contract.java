@@ -35,7 +35,7 @@ public record Contract(String file, String domain, String version, Map<String, F
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
         Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes,
         Map<String, Launch> launch, Map<String, Harness> harness, Orchestration orchestration,
-        Map<String, Resident> residents) {
+        Map<String, Resident> residents, Map<String, List<HumanPoint>> humanPoints) {
 
     /**
      * How a participant is brought up (SDD 4.6). Only what the contract states is here: a participant that says
@@ -45,6 +45,19 @@ public record Contract(String file, String domain, String version, Map<String, F
      * @param prewarm bring the next participant of the chain up while this one runs
      */
     public record Launch(Activation activation, int budget, boolean prewarm) {
+    }
+
+    /**
+     * Where a participant waits for a person (SDD S.19, RF3). {@code timeout} and {@code onTimeout} may be missing: the verifier
+     * refuses a point without them (CA4), so that the file still loads and says what is wrong.
+     *
+     * @param on        plan, delivery, uncertainty or consultant
+     * @param timeout   how long it waits, or {@code null}
+     * @param onTimeout deny, escalate or abort, or {@code null}
+     */
+    public record HumanPoint(String id, String on, java.time.Duration timeout, String onTimeout) {
+        public static final List<String> ON = List.of("plan", "delivery", "uncertainty", "consultant");
+        public static final List<String> EXITS = List.of("deny", "escalate", "abort");
     }
 
     /**
@@ -208,14 +221,15 @@ public record Contract(String file, String domain, String version, Map<String, F
             Map<String, Fanout> fanout = new LinkedHashMap<>();
             Map<String, Escalation> escalation = new LinkedHashMap<>();
             Map<String, Resident> residents = new LinkedHashMap<>();
+            Map<String, List<HumanPoint>> humanPoints = new LinkedHashMap<>();
             Map<String, String> participants = participants(root, canonical, tools, launch, harness, subagents, fanout,
-                    escalation, residents);
+                    escalation, residents, humanPoints);
             Map<String, JsonNode> scopes = scopes(root);
             checkpoints(root);
             models(root);
             Tests tests = tests(root, canonical);
             return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch, harness,
-                    new Orchestration(subagents, fanout, escalation), residents);
+                    new Orchestration(subagents, fanout, escalation), residents, humanPoints);
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -317,13 +331,14 @@ public record Contract(String file, String domain, String version, Map<String, F
 
         private Map<String, String> participants(JsonNode root, ObjectNode canonical, Map<String, Tools> tools,
                 Map<String, Launch> launch, Map<String, Harness> harness, Map<String, List<Subagent>> subagents,
-                Map<String, Fanout> fanout, Map<String, Escalation> escalation, Map<String, Resident> residents) {
+                Map<String, Fanout> fanout, Map<String, Escalation> escalation, Map<String, Resident> residents,
+                Map<String, List<HumanPoint>> humanPoints) {
             Map<String, String> participants = new LinkedHashMap<>();
             List<JsonNode> items = list(root, "participants");
             for (int i = 0; i < items.size(); i++) {
                 String pointer = "/participants/" + i;
                 object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm", "harness", "subagents", "fanout",
-                        "escalation", "protocol", "card", "skill", "consumes", "produces", "ceiling"));
+                        "escalation", "protocol", "card", "skill", "consumes", "produces", "ceiling", "humanPoints"));
                 String id = items.get(i).path("id").asText("");
                 String kind = items.get(i).path("kind").asText("");
                 if (id.isBlank() || !KINDS.contains(kind) || participants.put(id, kind) != null) {
@@ -337,6 +352,9 @@ public record Contract(String file, String domain, String version, Map<String, F
                 if (resident || items.get(i).has("protocol") || items.get(i).has("card") || items.get(i).has("skill")
                         || items.get(i).has("produces") || items.get(i).has("ceiling") || items.get(i).has("consumes")) {
                     residents.put(id, resident(items.get(i), pointer, canonical.path("participants").path(i), kind.equals("resident")));
+                }
+                if (items.get(i).has("humanPoints")) {
+                    humanPoints.put(id, humanPoints(items.get(i).get("humanPoints"), pointer + "/humanPoints"));
                 }
                 if (items.get(i).has("subagents")) {
                     subagents.put(id, subagents(items.get(i).get("subagents"), pointer + "/subagents",
@@ -356,6 +374,45 @@ public record Contract(String file, String domain, String version, Map<String, F
                 }
             }
             return participants;
+        }
+
+        /** SDD S.19, RF3: the shape is checked here; the timeout and the way out being there is the verifier's rule (CA4). */
+        private List<HumanPoint> humanPoints(JsonNode node, String pointer) {
+            if (!node.isArray()) {
+                throw invalid(pointer, where(pointer), "a list of human points is expected");
+            }
+            List<HumanPoint> points = new ArrayList<>();
+            Set<String> ids = new java.util.HashSet<>();
+            for (int i = 0; i < node.size(); i++) {
+                JsonNode item = node.get(i);
+                String at = pointer + "/" + i;
+                object(item, at, Set.of("id", "on", "timeout", "onTimeout"));
+                String id = item.path("id").asText("");
+                if (id.isBlank() || !ids.add(id)) {
+                    throw invalid(at + "/id", where(at + "/id"), "a unique id is expected for the human point");
+                }
+                String on = item.path("on").asText("");
+                if (!HumanPoint.ON.contains(on)) {
+                    throw invalid(at + "/on", where(at + "/on"), "plan, delivery, uncertainty or consultant is expected");
+                }
+                java.time.Duration timeout = null;
+                if (item.has("timeout")) {
+                    try {
+                        timeout = java.time.Duration.parse(item.get("timeout").asText(""));
+                    } catch (java.time.format.DateTimeParseException e) {
+                        throw invalid(at + "/timeout", where(at + "/timeout"), "an ISO-8601 duration is expected, like PT30M");
+                    }
+                    if (timeout.isZero() || timeout.isNegative()) {
+                        throw invalid(at + "/timeout", where(at + "/timeout"), "a duration above zero is expected");
+                    }
+                }
+                String exit = item.has("onTimeout") ? item.get("onTimeout").asText("") : null;
+                if (exit != null && !HumanPoint.EXITS.contains(exit)) {
+                    throw invalid(at + "/onTimeout", where(at + "/onTimeout"), "deny, escalate or abort is expected");
+                }
+                points.add(new HumanPoint(id, on, timeout, exit));
+            }
+            return points;
         }
 
         /** SDD 4.8, RF1: fail closed on a resident the engine could not talk to; a misplaced block is the verifier's to report. */

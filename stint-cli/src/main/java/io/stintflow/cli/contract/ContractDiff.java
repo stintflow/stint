@@ -41,6 +41,7 @@ public final class ContractDiff {
         diff.harness(before, after);
         diff.orchestration(before, after);
         diff.residents(before, after);
+        diff.humanPoints(before, after);
         return diff.changes;
     }
 
@@ -121,6 +122,20 @@ public final class ContractDiff {
                 }
             }
         });
+    }
+
+    /** SDD S.19: a human point that goes away, or waits longer before its way out, is reviewed. */
+    private void humanPoints(Contract before, Contract after) {
+        before.humanPoints().forEach((id, old) -> old.forEach(was -> {
+            Contract.HumanPoint now = after.humanPoints().getOrDefault(id, List.of()).stream()
+                    .filter(p -> p.id().equals(was.id())).findFirst().orElse(null);
+            String path = "participants." + id + ".humanPoints." + was.id();
+            if (now == null) {
+                review(path, "the human point was removed");
+            } else if (was.timeout() != null && (now.timeout() == null || now.timeout().compareTo(was.timeout()) > 0)) {
+                review(path, "the wait went from " + was.timeout() + " to " + now.timeout());
+            }
+        }));
     }
 
     /** SDD 4.8: a resident that is somewhere else, does something else or may take data of a higher level is reviewed. */
