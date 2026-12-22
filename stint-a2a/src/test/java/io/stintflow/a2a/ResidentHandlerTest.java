@@ -282,4 +282,34 @@ class ResidentHandlerTest {
             assertThat(remote.calls("SendMessage")).hasSize(1);
         }
     }
+
+    /** S.19, RF2: the human decides on the remote side (Telegram), so Stint only waits and never answers for them. */
+    @Test
+    void a_review_the_remote_decides_is_waited_for_and_never_answered() throws Exception {
+        try (FakeA2a remote = new FakeA2a()) {
+            remote.answer(script(FakeA2a.inputRequired("t-1", "{\"approve\":\"plan\"}"), FakeA2a.inputRequired("t-1", "{}"),
+                    FakeA2a.completed("t-1", "{\"verdict\":\"approved\"}")));
+            ResidentHandler handler = new ResidentHandler(spec(remote, Duration.ofMillis(20), false), new A2aClient(), null,
+                    InputProvider.REMOTE, log);
+
+            JsonNode result = handler.execute(ctx(null, Sensitivity.INTERNAL)).toCompletableFuture().join();
+
+            assertThat(result.path("verdict").asText()).isEqualTo("approved");
+            assertThat(remote.calls("SendMessage")).hasSize(1);
+        }
+    }
+
+    @Test
+    void a_review_the_remote_never_decides_ends_at_the_deadline_and_cancels_the_task() throws Exception {
+        try (FakeA2a remote = new FakeA2a()) {
+            remote.answer(script(FakeA2a.inputRequired("t-1", "{}")));
+            ResidentHandler handler = new ResidentHandler(spec(remote, Duration.ofMillis(20), false), new A2aClient(), null,
+                    InputProvider.REMOTE, log);
+
+            ErrorInfo error = failure(handler.execute(ctx(Instant.now().plusMillis(300), Sensitivity.INTERNAL)));
+
+            assertThat(error.type()).isEqualTo(ErrorInfo.TYPE_TIMEOUT);
+            assertThat(remote.calls("CancelTask")).hasSize(1);
+        }
+    }
 }
