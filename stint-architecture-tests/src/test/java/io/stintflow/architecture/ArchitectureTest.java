@@ -45,7 +45,7 @@ class ArchitectureTest {
                 "io.stintflow.knowledge", "io.stintflow.knowledge.inmemory", "io.stintflow.knowledge.schema",
                 "io.stintflow.knowledge.extraction",
                 "io.stintflow.worker.redaction", "io.stintflow.worker.transcription",
-                "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge", "io.stintflow.worker.agent",
+                "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge", "io.stintflow.worker.agent", "io.stintflow.worker.agentlocal",
                 "io.stintflow.knowledge.inspector", "io.stintflow.cli.analysis"}) {
             assertThat(classes.that(DescribedPredicate.describe(pkg, (JavaClass c) -> c.getPackageName().equals(pkg))))
                     .as("classes imported from %s", pkg).isNotEmpty();
@@ -111,12 +111,17 @@ class ArchitectureTest {
                     "dev.langchain4j..",
                     "io.quarkiverse.langchain4j..");
 
-    /** SDD 3a.3, 8h: only the module's main package speaks LangChain4j — its memory port and the adapters don't. */
+    /**
+     * SDD 3a.3, 8h: only the module's main package speaks LangChain4j — its memory port and the adapters don't. SDD 4.9, RF6
+     * (decision of 21/12/2026: the local-model loop is our own, over LangChain4j) adds one more place: the local agent
+     * runtime, {@code io.stintflow.worker.agentlocal}. The harness proper ({@code worker.agent}) stays free of it.
+     */
     @ArchTest
     static final ArchRule only_the_llm_module_uses_langchain4j = noClasses()
             .that().resideInAnyPackage("io.stintflow..")
             .and().resideOutsideOfPackage("io.stintflow.worker.langchain4j")
             .and().resideOutsideOfPackage("io.stintflow.example.ai..")
+            .and().resideOutsideOfPackage("io.stintflow.worker.agentlocal..")
             .should().dependOnClassesThat().resideInAnyPackage("dev.langchain4j..", "io.quarkiverse.langchain4j..");
 
     /**
@@ -179,7 +184,15 @@ class ArchitectureTest {
     static final ArchRule engine_side_and_worker_sdk_do_not_depend_on_the_agent_harness = noClasses()
             .that().resideInAnyPackage("io.stintflow.spi..", "io.stintflow.wire..", "io.stintflow.core..",
                     "io.stintflow.dsl..", "io.stintflow.worker")
-            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.worker.agent..");
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.worker.agent..",
+                    "io.stintflow.worker.agentlocal..");
+
+    /** SDD 4.9, RF6: the local runtime is where LangChain4j enters the harness; it never reaches the engine or the CLI. */
+    @ArchTest
+    static final ArchRule the_local_agent_runtime_does_not_depend_on_the_engine_or_the_cli = noClasses()
+            .that().resideInAnyPackage("io.stintflow.worker.agentlocal..")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.core..", "io.stintflow.cli..", "picocli..",
+                    "software.amazon..", "io.opentelemetry..");
 
     @ArchTest
     static final ArchRule engine_side_and_worker_sdk_do_not_depend_on_the_redactor = noClasses()

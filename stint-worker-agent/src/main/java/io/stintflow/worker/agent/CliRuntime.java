@@ -5,7 +5,6 @@ import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.stintflow.wire.Json;
 
 /** What the adapters of the CLIs have in common: one process per run, the same readings of its end, the same probe. */
 abstract class CliRuntime implements AgentRuntime, CommandBuilder {
@@ -57,23 +56,6 @@ abstract class CliRuntime implements AgentRuntime, CommandBuilder {
 
     /** The answer as JSON: the text may come fenced in a code block. */
     static JsonNode json(String text, String runtime) {
-        String body = text == null ? "" : text.strip();
-        if (body.startsWith("```")) {
-            int open = body.indexOf('\n');
-            int close = body.lastIndexOf("```");
-            if (open > 0 && close > open) {
-                body = body.substring(open + 1, close).strip();
-            }
-        }
-        try {
-            JsonNode node = Json.MAPPER.readTree(body);
-            if (node != null && node.isObject()) {
-                return node;
-            }
-        } catch (java.io.IOException e) {
-            // falls through: the text is not JSON
-        }
-        throw new AgentRuntimeException(AgentRuntimeException.Reason.UNREADABLE,
-                "the answer of " + runtime + " is not a JSON object");
+        return AnswerJson.parse(text, runtime);
     }
 }
