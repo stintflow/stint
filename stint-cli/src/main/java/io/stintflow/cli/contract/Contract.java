@@ -34,7 +34,8 @@ import io.stintflow.spi.wire.StintEvents;
 public record Contract(String file, String domain, String version, Map<String, Fact> publishes,
         Map<String, Fact> consumes, Map<String, String> participants, String contentHash,
         Map<String, Integer> lines, Tests tests, Map<String, Tools> tools, Map<String, JsonNode> scopes,
-        Map<String, Launch> launch, Map<String, Harness> harness, Orchestration orchestration) {
+        Map<String, Launch> launch, Map<String, Harness> harness, Orchestration orchestration,
+        Map<String, Resident> residents) {
 
     /**
      * How a participant is brought up (SDD 4.6). Only what the contract states is here: a participant that says
@@ -44,6 +45,17 @@ public record Contract(String file, String domain, String version, Map<String, F
      * @param prewarm bring the next participant of the chain up while this one runs
      */
     public record Launch(Activation activation, int budget, boolean prewarm) {
+    }
+
+    /**
+     * A participant that is always up and spoken to over A2A (SDD 4.8, RF1). Every field may be {@code null} on a participant
+     * that is not a resident: the verifier then reports the keys as misplaced.
+     *
+     * @param produces the type of the fact it answers with; its schema is the one of the {@code publishes} entry the verifier checks
+     * @param ceiling  the highest level of data it may receive, or {@code null}
+     */
+    public record Resident(String protocol, String card, String skill, String consumes, String produces,
+            io.stintflow.spi.Sensitivity ceiling) {
     }
 
     /**
@@ -195,14 +207,15 @@ public record Contract(String file, String domain, String version, Map<String, F
             Map<String, List<Subagent>> subagents = new LinkedHashMap<>();
             Map<String, Fanout> fanout = new LinkedHashMap<>();
             Map<String, Escalation> escalation = new LinkedHashMap<>();
+            Map<String, Resident> residents = new LinkedHashMap<>();
             Map<String, String> participants = participants(root, canonical, tools, launch, harness, subagents, fanout,
-                    escalation);
+                    escalation, residents);
             Map<String, JsonNode> scopes = scopes(root);
             checkpoints(root);
             models(root);
             Tests tests = tests(root, canonical);
             return new Contract(file, domain, version, publishes, consumes, participants, hash(canonical), lines, tests, tools, scopes, launch, harness,
-                    new Orchestration(subagents, fanout, escalation));
+                    new Orchestration(subagents, fanout, escalation), residents);
         }
 
         private Invalid invalid(String pointer, String where, String problem) {
@@ -304,21 +317,26 @@ public record Contract(String file, String domain, String version, Map<String, F
 
         private Map<String, String> participants(JsonNode root, ObjectNode canonical, Map<String, Tools> tools,
                 Map<String, Launch> launch, Map<String, Harness> harness, Map<String, List<Subagent>> subagents,
-                Map<String, Fanout> fanout, Map<String, Escalation> escalation) {
+                Map<String, Fanout> fanout, Map<String, Escalation> escalation, Map<String, Resident> residents) {
             Map<String, String> participants = new LinkedHashMap<>();
             List<JsonNode> items = list(root, "participants");
             for (int i = 0; i < items.size(); i++) {
                 String pointer = "/participants/" + i;
                 object(items.get(i), pointer, Set.of("id", "kind", "tools", "activation", "budget", "prewarm", "harness", "subagents", "fanout",
-                        "escalation"));
+                        "escalation", "protocol", "card", "skill", "consumes", "produces", "ceiling"));
                 String id = items.get(i).path("id").asText("");
                 String kind = items.get(i).path("kind").asText("");
                 if (id.isBlank() || !KINDS.contains(kind) || participants.put(id, kind) != null) {
                     throw invalid(pointer, where(pointer), "a unique id and a kind (workflow, agent, resident)");
                 }
                 lines.put("participant " + id, line(pointer));
-                if (items.get(i).has("activation") || items.get(i).has("budget") || items.get(i).has("prewarm")) {
+                boolean resident = items.get(i).path("activation").asText("").equals("resident");
+                if (!resident && (items.get(i).has("activation") || items.get(i).has("budget") || items.get(i).has("prewarm"))) {
                     launch.put(id, launch(items.get(i), pointer));
+                }
+                if (resident || items.get(i).has("protocol") || items.get(i).has("card") || items.get(i).has("skill")
+                        || items.get(i).has("produces") || items.get(i).has("ceiling") || items.get(i).has("consumes")) {
+                    residents.put(id, resident(items.get(i), pointer, canonical.path("participants").path(i), kind.equals("resident")));
                 }
                 if (items.get(i).has("subagents")) {
                     subagents.put(id, subagents(items.get(i).get("subagents"), pointer + "/subagents",
@@ -338,6 +356,50 @@ public record Contract(String file, String domain, String version, Map<String, F
                 }
             }
             return participants;
+        }
+
+        /** SDD 4.8, RF1: fail closed on a resident the engine could not talk to; a misplaced block is the verifier's to report. */
+        private Resident resident(JsonNode item, String pointer, JsonNode canonicalItem, boolean isResident) {
+            String protocol = item.path("protocol").asText(null);
+            if (isResident) {
+                if (!"a2a".equals(protocol)) {
+                    throw invalid(pointer + "/protocol", where(pointer + "/protocol"), "a resident speaks a2a");
+                }
+                for (String key : List.of("card", "skill", "consumes")) {
+                    if (!item.path(key).isTextual() || item.get(key).asText().isBlank()) {
+                        throw invalid(pointer + "/" + key, where(pointer + "/" + key), "a resident needs its " + key);
+                    }
+                }
+                if (!item.path("produces").isObject()) {
+                    throw invalid(pointer + "/produces", where(pointer + "/produces"), "a resident needs what it produces");
+                }
+                if (!"resident".equals(item.path("activation").asText(""))) {
+                    throw invalid(pointer + "/activation", where(pointer + "/activation"), "a resident is activated as resident");
+                }
+            }
+            String produces = null;
+            if (item.has("produces")) {
+                object(item.get("produces"), pointer + "/produces", Set.of("type", "schema"));
+                produces = item.get("produces").path("type").asText(null);
+                if (isResident && (produces == null || !item.get("produces").has("schema"))) {
+                    throw invalid(pointer + "/produces", where(pointer + "/produces"),
+                            "a resident produces a type with a schema, so that its answer can be validated");
+                }
+                if (item.get("produces").has("schema")) {
+                    JsonNode schema = schema(item.get("produces").get("schema").asText(""), pointer + "/produces/schema");
+                    if (canonicalItem.path("produces") instanceof ObjectNode node) {
+                        node.set("schema", schema);
+                    }
+                }
+            }
+            io.stintflow.spi.Sensitivity ceiling = null;
+            if (item.has("ceiling")) {
+                ceiling = io.stintflow.spi.Sensitivity.parse(item.get("ceiling").asText("")).orElseThrow(() -> invalid(
+                        pointer + "/ceiling", where(pointer + "/ceiling"),
+                        "internal, confidential or restricted is expected for the ceiling of a resident"));
+            }
+            return new Resident(protocol, item.path("card").asText(null), item.path("skill").asText(null),
+                    item.path("consumes").asText(null), produces, ceiling);
         }
 
         /** SDD 4.9, RF1: the subagents of an agent; depth beyond 1 is parsed and refused by the lint. */

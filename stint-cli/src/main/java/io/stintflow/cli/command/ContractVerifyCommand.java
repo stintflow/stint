@@ -28,9 +28,16 @@ public final class ContractVerifyCommand implements Callable<Integer> {
     @picocli.CommandLine.Option(names = "--strict", description = "A participant without an example is an error.")
     boolean strict;
 
+    @picocli.CommandLine.Option(names = "--check-cards", description = "Fetch the Agent Card of each resident and check it (SDD 4.8).")
+    boolean checkCards;
+
+    @picocli.CommandLine.Option(names = "--require-signed-cards", description = "With --check-cards: a card without a signature is an error.")
+    boolean requireSignedCards;
+
     @Override
     public Integer call() {
         Contract contract = Contract.load(file);
-        return Report.print(spec, sources.json, ContractVerifier.verify(contract, sources.load(spec), strict));
+        return Report.print(spec, sources.json, ContractVerifier.verify(contract, sources.load(spec), strict,
+                new ContractVerifier.Cards(checkCards || requireSignedCards, requireSignedCards)));
     }
 }

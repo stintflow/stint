@@ -40,6 +40,7 @@ public final class ContractDiff {
         diff.launch(before, after);
         diff.harness(before, after);
         diff.orchestration(before, after);
+        diff.residents(before, after);
         return diff.changes;
     }
 
@@ -118,6 +119,29 @@ public final class ContractDiff {
                 if (was.checkpoint() != null && now.checkpoint() == null) {
                     review(path, "the checkpoint " + was.checkpoint() + " was removed");
                 }
+            }
+        });
+    }
+
+    /** SDD 4.8: a resident that is somewhere else, does something else or may take data of a higher level is reviewed. */
+    private void residents(Contract before, Contract after) {
+        after.residents().forEach((id, now) -> {
+            Contract.Resident old = before.residents().get(id);
+            String path = "participants." + id;
+            if (old == null) {
+                review(path, "the resident was declared");
+                return;
+            }
+            if (!java.util.Objects.equals(old.card(), now.card())) {
+                review(path + ".card", "the card moved");
+            }
+            if (!java.util.Objects.equals(old.skill(), now.skill())) {
+                review(path + ".skill", "the skill changed");
+            }
+            io.stintflow.spi.Sensitivity from = old.ceiling() == null ? io.stintflow.spi.Sensitivity.RESTRICTED : old.ceiling();
+            io.stintflow.spi.Sensitivity to = now.ceiling() == null ? io.stintflow.spi.Sensitivity.RESTRICTED : now.ceiling();
+            if (to.compareTo(from) > 0) {
+                review(path + ".ceiling", "the ceiling went from " + from.wireName() + " to " + to.wireName());
             }
         });
     }

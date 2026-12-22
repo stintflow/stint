@@ -33,6 +33,11 @@
             <artifactId>quarkus-picocli</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-a2a</artifactId>
+        </dependency>
+
         <!-- tests -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

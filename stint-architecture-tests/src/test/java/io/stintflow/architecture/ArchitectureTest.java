@@ -45,7 +45,7 @@ class ArchitectureTest {
                 "io.stintflow.knowledge", "io.stintflow.knowledge.inmemory", "io.stintflow.knowledge.schema",
                 "io.stintflow.knowledge.extraction",
                 "io.stintflow.worker.redaction", "io.stintflow.worker.transcription",
-                "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge", "io.stintflow.worker.agent", "io.stintflow.worker.agentlocal",
+                "io.stintflow.worker.publishing", "io.stintflow.worker.knowledge", "io.stintflow.worker.agent", "io.stintflow.worker.agentlocal", "io.stintflow.a2a",
                 "io.stintflow.knowledge.inspector", "io.stintflow.cli.analysis"}) {
             assertThat(classes.that(DescribedPredicate.describe(pkg, (JavaClass c) -> c.getPackageName().equals(pkg))))
                     .as("classes imported from %s", pkg).isNotEmpty();
@@ -193,6 +193,19 @@ class ArchitectureTest {
             .that().resideInAnyPackage("io.stintflow.worker.agentlocal..")
             .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.core..", "io.stintflow.cli..", "picocli..",
                     "software.amazon..", "io.opentelemetry..");
+
+    /** SDD 4.8: the A2A module (client, resident handler, server) speaks to the worker side only — never the engine, the CLI or a cloud SDK. */
+    @ArchTest
+    static final ArchRule the_a2a_module_does_not_depend_on_the_engine_the_cli_or_ai_libs = noClasses()
+            .that().resideInAnyPackage("io.stintflow.a2a..")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.core..", "io.stintflow.cli..", "picocli..",
+                    "dev.langchain4j..", "io.quarkiverse.langchain4j..", "software.amazon..", "io.opentelemetry..");
+
+    @ArchTest
+    static final ArchRule engine_side_and_worker_sdk_do_not_depend_on_the_a2a_module = noClasses()
+            .that().resideInAnyPackage("io.stintflow.spi..", "io.stintflow.wire..", "io.stintflow.core..",
+                    "io.stintflow.dsl..", "io.stintflow.worker")
+            .should().dependOnClassesThat().resideInAnyPackage("io.stintflow.a2a..");
 
     @ArchTest
     static final ArchRule engine_side_and_worker_sdk_do_not_depend_on_the_redactor = noClasses()

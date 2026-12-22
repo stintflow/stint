@@ -28,6 +28,8 @@ public final class ContractVerifier {
     private final List<Diagnostic> found = new ArrayList<>();
     private boolean strict;
 
+    private Cards cards = Cards.NOT_CHECKED;
+
     private ContractVerifier(Contract contract) {
         this.contract = contract;
     }
@@ -38,8 +40,23 @@ public final class ContractVerifier {
 
     /** @param strict a participant without an example is an error, not a warning (SDD 4.10, RF3) */
     public static List<Diagnostic> verify(Contract contract, Definitions definitions, boolean strict) {
+        return verify(contract, definitions, strict, Cards.NOT_CHECKED);
+    }
+
+    /**
+     * What to ask of the Agent Card of each resident (SDD 4.8, RF7): fetching a card is a network call, so it happens only
+     * when asked.
+     *
+     * @param signed the card must carry a signature
+     */
+    public record Cards(boolean check, boolean signed) {
+        public static final Cards NOT_CHECKED = new Cards(false, false);
+    }
+
+    public static List<Diagnostic> verify(Contract contract, Definitions definitions, boolean strict, Cards cards) {
         ContractVerifier verifier = new ContractVerifier(contract);
         verifier.strict = strict;
+        verifier.cards = cards;
         verifier.found.addAll(definitions.diagnostics());
         verifier.check(definitions);
         verifier.found.sort(Diagnostic.ORDER);
@@ -91,6 +108,7 @@ public final class ContractVerifier {
         tools();
         launches();
         harnesses();
+        residents();
         orchestration(definitions);
         contract.participants().forEach((id, kind) -> {
             if (kind.equals("workflow") && !ids.contains(id)) {
@@ -150,6 +168,47 @@ public final class ContractVerifier {
                                 + launch.activation().name().toLowerCase());
             }
         });
+    }
+
+    /** SDD 4.8: a resident keeps to its types, takes data up to a ceiling, and — when asked — its card says what the contract says. */
+    private void residents() {
+        contract.residents().forEach((id, resident) -> {
+            String key = "participant " + id;
+            if (!"resident".equals(contract.participants().get(id))) {
+                atContract("resident-block-outside-resident", Diagnostic.Severity.ERROR, key,
+                        id + " is not a resident: protocol, card, skill, consumes, produces and ceiling belong to one");
+                return;
+            }
+            Contract.Fact produced = contract.publishes().get(resident.produces());
+            if (produced == null || !produced.by().contains(id)) {
+                atContract("resident-produces-undeclared", Diagnostic.Severity.ERROR, key, "resident " + id + " produces "
+                        + resident.produces() + ", which the contract does not publish with " + id + " as producer");
+            }
+            if (!contract.consumes().containsKey(resident.consumes())) {
+                atContract("resident-consumes-undeclared", Diagnostic.Severity.ERROR, key,
+                        "resident " + id + " consumes " + resident.consumes() + ", which the contract does not declare");
+            }
+            if (resident.ceiling() == null) {
+                atContract("resident-without-ceiling", Diagnostic.Severity.WARNING, key,
+                        "resident " + id + " declares no ceiling, so it would take data of any level");
+            }
+            if (cards.check()) {
+                card(id, resident, key);
+            }
+        });
+    }
+
+    private void card(String id, Contract.Resident resident, String key) {
+        com.fasterxml.jackson.databind.JsonNode card;
+        try {
+            card = new io.stintflow.a2a.A2aClient().card(java.net.URI.create(resident.card()));
+        } catch (RuntimeException e) {
+            atContract("card-unreachable", Diagnostic.Severity.ERROR, key,
+                    "the card of " + id + " cannot be fetched: " + e.getMessage());
+            return;
+        }
+        io.stintflow.a2a.AgentCardCheck.problems(card, resident.skill(), cards.signed())
+                .forEach(p -> atContract(p.rule(), Diagnostic.Severity.ERROR, key, "resident " + id + ": " + p.message()));
     }
 
     /** SDD 4.7: a harness belongs to an agent, runs on a runtime the engine knows, and has a schema to validate against. */
