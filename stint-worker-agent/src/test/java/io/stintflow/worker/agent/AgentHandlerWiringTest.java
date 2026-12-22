@@ -28,7 +28,7 @@ import io.stintflow.worker.TaskFailure;
 class AgentHandlerWiringTest {
 
     private static final String SECRET = "SECRET-MEETING-CONTENT";
-    private static final JsonNode SCHEMA = Json.read("{\"type\":\"object\",\"required\":[\"title\"]}".getBytes(StandardCharsets.UTF_8));
+    private static final JsonNode SCHEMA = Json.read("{\"type\":\"object\",\"required\":[\"title\"],\"properties\":{\"title\":{\"type\":\"string\"}}}".getBytes(StandardCharsets.UTF_8));
     private static final JsonNode NOTE = Json.read("{\"type\":\"object\",\"required\":[\"note\"]}".getBytes(StandardCharsets.UTF_8));
 
     @TempDir

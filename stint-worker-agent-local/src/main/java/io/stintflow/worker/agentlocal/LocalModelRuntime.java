@@ -36,6 +36,7 @@ import io.stintflow.worker.agent.AgentRuntime;
 import io.stintflow.worker.agent.AgentRuntimeException;
 import io.stintflow.worker.agent.AnswerJson;
 import io.stintflow.worker.agent.Capabilities;
+import io.stintflow.worker.agent.SubagentMcp;
 import io.stintflow.worker.tools.ToolSpec;
 
 /**
@@ -49,6 +50,7 @@ import io.stintflow.worker.tools.ToolSpec;
 public final class LocalModelRuntime implements AgentRuntime {
 
     public static final String NAME = "openai-compatible";
+    private static final String SUBAGENT_TOOL = "subagent_";
     private static final int MAX_READ = 64_000;
     private static final int MAX_OUTPUT = 16_000;
 
@@ -92,7 +94,7 @@ public final class LocalModelRuntime implements AgentRuntime {
             }
             tools.add(tool);
         }
-        Tools toolbox = new Tools(invocation, tools);
+        Tools toolbox = new Tools(invocation, tools, invocation.subagents());
         ChatModel model = models.apply(invocation.model());
         Instant deadline = Instant.now().plus(invocation.timeout());
         List<ChatMessage> messages = new ArrayList<>();
@@ -139,7 +141,10 @@ public final class LocalModelRuntime implements AgentRuntime {
         private final Path inputDir;
         private final List<ToolSpec> tools;
 
-        Tools(AgentInvocation invocation, List<ToolSpec> tools) {
+        private final SubagentMcp subagents;
+
+        Tools(AgentInvocation invocation, List<ToolSpec> tools, SubagentMcp subagents) {
+            this.subagents = subagents;
             this.workdir = invocation.workdir().toAbsolutePath().normalize();
             this.inputDir = invocation.inputFile().toAbsolutePath().normalize().getParent();
             this.tools = tools;
@@ -158,6 +163,14 @@ public final class LocalModelRuntime implements AgentRuntime {
             }
             if (has(ToolSpec.Kind.SHELL)) {
                 list.add(spec("run_command", "Runs a command in the workspace.", "command"));
+            }
+            if (subagents != null) {
+                JsonNode listed = subagents.handle(Json.read(
+                        "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"tools/list\"}".getBytes(StandardCharsets.UTF_8)));
+                for (JsonNode tool : listed.path("result").path("tools")) {
+                    String id = tool.path("name").asText().substring(SubagentMcp.PREFIX.length());
+                    list.add(spec(SUBAGENT_TOOL + id, tool.path("description").asText(), "input"));
+                }
             }
             return list;
         }
@@ -186,11 +199,27 @@ public final class LocalModelRuntime implements AgentRuntime {
                             ? write(args.path("path").asText(""), args.path("content").asText("")) : notAllowed(request.name());
                     case "run_command" -> has(ToolSpec.Kind.SHELL) ? command(args.path("command").asText(""), deadline)
                             : notAllowed(request.name());
-                    default -> "error: unknown tool " + request.name();
+                    default -> request.name().startsWith(SUBAGENT_TOOL) && subagents != null
+                            ? subagent(request.name().substring(SUBAGENT_TOOL.length()), args.path("input").asText("{}"))
+                            : "error: unknown tool " + request.name();
                 };
             } catch (IOException e) {
                 return "error: " + e.getClass().getSimpleName();
             }
+        }
+
+        /** SDD 4.9, RF2: the harness runs the subagent; what comes back is its answer or its structured error. */
+        private String subagent(String id, String input) {
+            JsonNode arguments;
+            try {
+                arguments = Json.read(input.getBytes(StandardCharsets.UTF_8));
+            } catch (RuntimeException e) {
+                return "error: the input of the subagent is not JSON";
+            }
+            JsonNode response = subagents.handle(Json.read(("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
+                    + "\"params\":{\"name\":\"" + SubagentMcp.PREFIX + id + "\",\"arguments\":" + arguments + "}}")
+                    .getBytes(StandardCharsets.UTF_8)));
+            return response.path("result").path("content").path(0).path("text").asText("error: no answer");
         }
 
         private static String notAllowed(String what) {

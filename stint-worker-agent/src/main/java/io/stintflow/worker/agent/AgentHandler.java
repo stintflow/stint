@@ -47,9 +47,20 @@ public final class AgentHandler implements TaskHandler {
     private final AgentTelemetry telemetry;
     private final Path workRoot;
     private final ToolPolicy toolPolicy = ToolPolicy.standard();
+    private final EscalationGate escalation;
 
     public AgentHandler(AgentSpec spec, List<AgentRuntime> runtimes, RuntimePolicy policy, BlobStore blobs,
             AgentTelemetry telemetry, Path workRoot) {
+        this(spec, runtimes, policy, blobs, telemetry, workRoot, null);
+    }
+
+    /**
+     * @param escalation consulted when a run fails on its last attempt (SDD 4.9, RF5); the task then restarts once with the
+     *                   guidance in the payload. {@code null}: no escalation.
+     */
+    public AgentHandler(AgentSpec spec, List<AgentRuntime> runtimes, RuntimePolicy policy, BlobStore blobs,
+            AgentTelemetry telemetry, Path workRoot, EscalationGate escalation) {
+        this.escalation = escalation;
         this.spec = spec;
         this.runtimes = List.copyOf(runtimes);
         this.policy = policy;
@@ -66,7 +77,16 @@ public final class AgentHandler implements TaskHandler {
         URI[] transcript = {null};
         long[] tokens = {0, 0};
         try {
-            JsonNode result = run(ctx, seen, transcript, tokens);
+            JsonNode result;
+            try {
+                result = run(ctx, seen, transcript, tokens, null);
+            } catch (Invalid | AgentRuntimeException first) {
+                JsonNode guidance = escalate(ctx, first);
+                if (guidance == null) {
+                    throw first;
+                }
+                result = run(ctx, seen, transcript, tokens, guidance);
+            }
             outcome = "ok";
             return CompletableFuture.completedFuture(result);
         } catch (Refusal e) {
@@ -93,7 +113,36 @@ public final class AgentHandler implements TaskHandler {
         }
     }
 
-    private JsonNode run(TaskContext ctx, String[] seen, URI[] transcript, long[] tokens) {
+    /**
+     * SDD 4.9, RF5: a run that failed to give a valid answer — not one the harness refused — asks the consultant, if the
+     * gate says it is time. The history names the task, the attempt and the kind of failure, never content.
+     */
+    private JsonNode escalate(TaskContext ctx, RuntimeException failure) {
+        if (escalation == null) {
+            return null;
+        }
+        String kind;
+        if (failure instanceof Invalid) {
+            kind = "invalid";
+        } else {
+            AgentRuntimeException e = (AgentRuntimeException) failure;
+            kind = switch (e.reason()) {
+                case UNREADABLE -> "invalid";
+                case TIMEOUT -> "timeout";
+                case EXIT -> "failed";
+                case UNSUPPORTED -> null;
+            };
+        }
+        if (kind == null) {
+            return null;
+        }
+        ObjectNode history = Json.obj().put("task", spec.id()).put("attempt", ctx.attempt()).put("failure", kind);
+        EscalationGate.Outcome outcome = escalation.consider(ctx.instanceId() + "/" + ctx.taskId(), ctx.attempt(),
+                spec.maxAttempts(), history, false);
+        return outcome instanceof EscalationGate.Guidance guidance ? guidance.advice() : null;
+    }
+
+    private JsonNode run(TaskContext ctx, String[] seen, URI[] transcript, long[] tokens, JsonNode guidance) {
         Sensitivity level = ctx.sensitivity() == null ? Sensitivity.RESTRICTED : ctx.sensitivity();
         if (spec.ceiling() != null && level.compareTo(spec.ceiling()) > 0) {
             throw refusal("the participant " + spec.id() + " may not receive " + level.wireName() + " data");
@@ -132,13 +181,26 @@ public final class AgentHandler implements TaskHandler {
             }
             ObjectNode payload = input != null && input.isObject() ? ((ObjectNode) input).deepCopy() : Json.obj();
             payload.remove("workspace");
+            if (guidance != null) {
+                payload.set("guidance", guidance);
+            }
+            SubagentMcp mcp = null;
+            if (!spec.subagents().isEmpty()) {
+                try {
+                    mcp = new SubagentMcp(new SubagentBroker(spec.id(), spec.subagents(), spec.inlineTools(), runtimes, policy,
+                            level, workdir, spec.timeout(), telemetry, ctx.chainId()));
+                } catch (IllegalArgumentException e) {
+                    throw new TaskFailure(StandardType.CONFIGURATION.uri(), StandardType.CONFIGURATION.status(),
+                            e.getMessage(), null);
+                }
+            }
             Path inputFile = inputDir.resolve("payload.json");
             Path schemaFile = inputDir.resolve("schema.json");
             Files.write(inputFile, Json.bytes(payload));
             Files.write(schemaFile, Json.bytes(spec.schema()));
 
             AgentOutput output = runtime.run(new AgentInvocation(spec.id(), workdir, inputFile, schemaFile, spec.schema(),
-                    spec.instruction(), spec.inlineTools(), choice.model(), spec.timeout()));
+                    spec.instruction(), spec.inlineTools(), choice.model(), spec.timeout(), mcp));
             tokens[0] = output.inputTokens();
             tokens[1] = output.outputTokens();
             transcript[0] = blobs.put(output.transcript().getBytes(StandardCharsets.UTF_8),
