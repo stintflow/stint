@@ -7,21 +7,27 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <header><h1>Stint</h1><span id="contract"></span></header>
-  <main>
-    <section>
-      <h2>Choreography</h2>
-      <svg id="graph" role="img" aria-label="Which definition produces and consumes each fact"></svg>
-    </section>
-    <section>
-      <h2>Diagnostics <span id="counts"></span></h2>
-      <ul id="diagnostics"></ul>
-    </section>
-    <section id="timeline-section" hidden>
-      <h2>Simulation</h2>
-      <ol id="timeline"></ol>
-    </section>
-  </main>
+  <header><h1>Stint</h1><span id="contract"></span><span id="summary"></span></header>
+  <div id="layout">
+    <nav aria-label="Participants and facts">
+      <input id="filter" type="search" placeholder="Filter…" aria-label="Filter">
+      <h2>Participants</h2>
+      <ul id="participants" class="pick"></ul>
+      <h2>Facts</h2>
+      <ul id="facts" class="pick"></ul>
+    </nav>
+    <main>
+      <section id="detail"></section>
+      <section>
+        <h2>Diagnostics <span id="counts"></span></h2>
+        <div id="diagnostics"></div>
+      </section>
+      <section id="timeline-section" hidden>
+        <h2>Simulation</h2>
+        <ol id="timeline"></ol>
+      </section>
+    </main>
+  </div>
   <script src="/app.js"></script>
 </body>
 </html>
