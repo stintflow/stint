@@ -28,7 +28,7 @@ import io.stintflow.worker.langchain4j.memory.MemoryKey;
 /** SDD 3a.3: the handler (CA1) and the conversation memory (CA2), with a scripted model and synthetic data. */
 class LangChain4jWorkerTest {
 
-    private final InMemoryConversationStore store = new InMemoryConversationStore();
+    private final InMemoryConversationStore store = Fakes.storeAtT0();
 
     @Test
     void a_handler_returns_the_structured_type_as_json() {

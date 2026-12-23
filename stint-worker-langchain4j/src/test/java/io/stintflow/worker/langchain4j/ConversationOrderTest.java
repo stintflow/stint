@@ -28,7 +28,7 @@ import io.stintflow.worker.langchain4j.memory.MemoryKey;
  */
 class ConversationOrderTest {
 
-    private final InMemoryConversationStore store = new InMemoryConversationStore();
+    private final InMemoryConversationStore store = Fakes.storeAtT0();
 
     private List<Exchange> memoryOf(String instanceId) {
         return store.committed(MemoryKey.instance(instanceId)).toCompletableFuture().join();
