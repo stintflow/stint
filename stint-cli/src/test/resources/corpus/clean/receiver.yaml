@@ -1,0 +1,12 @@
+document:
+  dsl: '1.0.0'
+  namespace: corpus
+  name: receiver
+  version: '1.0.0'
+schedule:
+  on:
+    one:
+      with: { type: io.corpus.sent.v1 }
+do:
+  - keep:
+      set: '${ . }'

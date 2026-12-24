@@ -1,0 +1,5 @@
+{
+  "type": "io.stintflow.reports.report-sent.v1",
+  "source": "https://example.com/outside",
+  "data": { "recipient": "ops@example.com", "messageId": "m-9" }
+}

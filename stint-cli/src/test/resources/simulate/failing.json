@@ -1,0 +1,5 @@
+{
+  "tasks": {
+    "send-email": { "fail": "the mail server is down" }
+  }
+}

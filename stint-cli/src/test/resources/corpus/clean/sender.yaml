@@ -1,0 +1,12 @@
+document:
+  dsl: '1.0.0'
+  namespace: corpus
+  name: sender
+  version: '1.0.0'
+do:
+  - announce:
+      emit:
+        event:
+          with:
+            source: https://corpus.example
+            type: io.corpus.sent.v1

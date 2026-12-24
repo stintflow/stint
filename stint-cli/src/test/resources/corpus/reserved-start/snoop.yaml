@@ -1,0 +1,12 @@
+document:
+  dsl: '1.0.0'
+  namespace: corpus
+  name: snoop
+  version: '1.0.0'
+schedule:
+  on:
+    one:
+      with: { type: io.stintflow.timer.fired.v1 }
+do:
+  - keep:
+      set: '${ . }'

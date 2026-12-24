@@ -1,0 +1,13 @@
+document:
+  dsl: '1.0.0'
+  namespace: corpus
+  name: waiter
+  version: '1.0.0'
+do:
+  - wait:
+      listen:
+        to:
+          one:
+            with: { type: io.corpus.never-sent.v1 }
+            correlate:
+              id: { from: '${ .data.id }', expect: '${ .id }' }

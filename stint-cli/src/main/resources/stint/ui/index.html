@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Stint · coreografia</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="3"/><circle cx="19" cy="6" r="3"/><circle cx="19" cy="18" r="3"/><path d="M8 11l8-4M8 13l8 4"/></svg><span>stint ui</span></div>
+    <span id="paths" class="mono muted"></span>
+    <span id="host" class="pill"></span>
+    <span id="contract" class="pill warm" hidden></span>
+    <span class="grow"></span>
+    <span id="version" class="muted small"></span>
+    <button type="button" id="reload">Recarregar</button>
+  </header>
+  <div id="layout">
+    <nav aria-label="Seções" id="nav"></nav>
+    <main id="view"></main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

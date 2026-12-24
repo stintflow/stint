@@ -38,6 +38,9 @@ stint-dsl                YAML/JSON front-end: compiles the CNCF DSL 1.0 into sti
 stint-worker-sdk         uniform TaskHandler programming model (depends on stint-wire, not stint-core)
 stint-otel               OpenTelemetry implementation of the tracing port (the only module using OTel)
 stint-worker-redaction   reference redactor for `call: redact`: layered, deterministic, no AI library (SDD 3a.5)
+stint-knowledge          KnowledgeStore port, graph schema, extraction pieces, in-memory adapters (SDD 3b.1, 3b.2); KnowledgeInspector port (SDD 3b.6); graph by depth, context budget, seeds of a question (SDD 3b.4)
+stint-worker-knowledge   knowledge-write (by pointer, allowed scopes, personal-data gate), knowledge-retrieve (SDD 3b.3), and erase / verify / reindex / resolve-person (SDD 3b.5)
+stint-knowledge-inspector read-only look at a base: timeline from the change log, metrics, duplicate candidates, GraphML, HTTP API and a page (SDD 3b.6)
 stint-worker-transcription  Transcriber port, transcribe handler, Whisper (OpenAI-compatible) adapter (SDD 3a.6)
 stint-worker-publishing  PagePublisher port, publish-page handler, Confluence REST adapter and fake (SDD 3a.6)
 connectors/
@@ -666,6 +669,145 @@ do:
   `instanceId` + `entry`, `expiresAt` TTL of 400 days). Wire it with `engine.auditLog(...)`.
 - Without a policy, a definition behaves as before 3a.5. `WorkflowRegistry.requirePolicy()` makes the policy
   mandatory: do that for agentic workflows.
+
+## Knowledge base: the port, the graph schema, the extraction and the ingestion (SDD 3b.1, 3b.2, 3b.3)
+
+`stint-knowledge` holds what workers learn from meetings — passages of text, the entities they mention and the relations among
+them — behind one port, `KnowledgeStore`. It depends on the SPI alone (the engine never calls it) and ships in-memory adapters
+(`InMemoryVectorIndex`, `InMemoryGraph`, `InMemoryChangeLog`, composed by `CompositeKnowledgeStore`); a production backend
+plugs in beside them and must pass `KnowledgeStoreContract`, the conformance suite in the module's test-jar.
+
+- **Scope.** `KnowledgeScope.of(workflowRef)` is the namespace and the *name*, never the version: the base survives new
+  versions of a definition. `KnowledgeScope.named(ns, base)` is a base several definitions share.
+- **Writing.** `write(scope, batch)`: a batch is the *complete state of one document* (passages, links to entities, the entities
+  and relations it asserts), with deterministic ids (`PassageIds`, `EntityIds`), so writing it again, or a redelivery, changes
+  nothing (`UNCHANGED`); an older `revision` is `STALE`. The same entity asserted by two documents is one node.
+- **Change log.** Append-only, written in the same atomic step as the change (a failure before the state is published leaves
+  no change and no entry), ids and hashes only, with the instant, instance, chain, definition and schema version of the writer.
+- **Sensitivity.** Every item has a level (absent is restricted); `retrieve` and `entities` need a `ceiling` and return nothing
+  above it — nor anything that shows it is there. `Audience.ceiling(instanceLevel, provider, approvedRemote)` computes it. The
+  text of a restricted item rests only in a blob of a retention class (there is no default class: without one, a restricted
+  write is refused).
+- **Erasure.** `delete` by document or by person, from every structure at once, leaving `ERASE` entries (ids and a reason
+  code) and a tombstone so a redelivered write does not bring it back.
+- **Schema and extraction (3b.2).** `meetings@1` has seven node types (Meeting, Person, Decision, Requirement, System, Term,
+  ExternalReference) and six relations; a definition names it with `document.metadata.x-stint-knowledge: {schema: meetings@1,
+  glossary: product@1, base: …}`. `KnowledgeExtractionWorker` (route `extract-knowledge`, in `stint-worker-langchain4j`) asks the
+  model for the structured answer with only the glossary terms the window can be about, checks it against the schema (out of
+  the schema is `validation` 400, never partial, never echoing a value), resolves each mention to an id that exists before it
+  creates a node (never by similarity: `DuplicateCriterion` only *marks* a candidate) and answers a `KnowledgeBatch`. A person
+  is a pseudonym only; with `x-stint-policy.pseudonyms: {stable: scope}` and a redactor that allows it
+  (`RedactionHandler.allowingStablePseudonyms()`), the same person has the same 128-bit pseudonym in every meeting of the base,
+  and the id to erase is computed from who they are.
+- **Ingestion (3b.3).** The fact `minutes-published` (it now carries `minutesRef`, `publishedAtMillis` and `label`) starts the
+  definition `knowledge-ingest` (`schedule.on`), which has two task steps, sequential on purpose: `extract-knowledge` reads the
+  approved minutes by pointer (`textRef`), extracts, and answers the pointer to the batch (`batchRef`, a blob of the class
+  `knowledge-batch`) with counts only; `knowledge-write` (module `stint-worker-knowledge`) writes it in the one atomic step of the
+  store. The worker serves only the scopes in its `ScopeAllowList` (empty refuses all), and `PiiGate` refuses a batch the reference
+  patterns of the redactor still match (`validation` 400, counts by type, never a value). A retry or a redelivery writes nothing
+  twice (`UNCHANGED`); an older revision is `STALE`; an erased document stays erased (`REJECTED_ERASED`) — none of them a failure.
+  The definition emits `io.stintflow.knowledge.document-indexed.v1` (ids and counts) or `ingest-rejected.v1` (an extraction out of
+  the schema; nothing is written). `knowledge-retrieve` takes the ceiling from the level of the instance, lowered — never raised —
+  by `maxLevel`, and audits each read by counts per level (`knowledge-read`), never by the question or a content.
+  `LangChain4jEmbedder` puts an `EmbeddingModel` behind the store's `Embedder`.
+- **Erasure and reindexation (3b.5).** The fact `erasure-requested` (ids, and a pointer to a blob that holds the identifier the data
+  subject gave — never a name) starts `knowledge-erase`: `resolve-person` finds the person's entity id with the secret behind the
+  stable pseudonyms (the only task that holds it; the answer is the id, never the name), `knowledge-erase` removes them from the
+  vector index, the graph and the blobs the documents came from (`KnowledgeBatch.derivedFrom`: the batch and the approved minutes),
+  `knowledge-verify` looks for what is left through the port (`verifyErased`), and only a clean look ends in `erasure-completed`;
+  what is left ends in `erasure-incomplete`, the alarm, and the subject's blob is kept. The tombstone also protects a person who
+  is not in the base yet. The fact `embedding-changed` starts `knowledge-reindex`: `reindex` recomputes every vector with the model
+  the worker serves in one atomic step (one `REINDEX` entry in the change log), and the old vectors are not consulted again.
+  Changing the graph schema is a re-ingestion, not a reindexation.
+- **Looking at a base (3b.6).** `KnowledgeInspector` is a read-only port on the store (`view` of the structure now, `changes` of the
+  log); `stint-knowledge-inspector` builds on it alone — it cannot reach the store that writes, and ArchUnit says so. From the log
+  it rebuilds the structure at any past point (ids, types, levels, who wrote; a name only for what still exists and is not
+  restricted — the log never held one), counts growth by day, chain and definition, flags pairs of names that may be one thing
+  written two ways (it does not merge), and exports GraphML. A small HTTP server (JDK only) serves the API and a page; every call
+  asks `InspectorAccess` first, and a base that does not exist is refused like one that is not allowed. Run it over the synthetic
+  corpus with `KnowledgeInspectorMain` (operator `demo`).
+- **Hybrid retrieval (3b.4).** `retrieve` takes `hops` 0 to 3, counted from the passage: 1 is the entities the passages mention,
+  2 their neighbours (what no passage names, like the decision that superseded the one asked about), 3 the neighbours of those;
+  every item of the graph says which documents still hold it (`evidence`), and the ceiling still holds for each node and edge.
+  `knowledge-retrieve` answers in `auto` mode: relational — the passages that mention what the question names, and the graph around
+  them — when the base knows an entity in the question's words (no model, no outside call), else by meaning; `budgetTokens`
+  (estimated, chars / 4) keeps the best whole items. `KnowledgeContentRetriever` is the LangChain4j `ContentRetriever` over the
+  port: one per task, its ceiling the lower of the instance's level and the model the context goes to. The product flow's
+  `structure-minutes` hands the model what the base holds from earlier meetings and ends the minutes with a `## Context used`
+  section written by code, so the citation does not depend on the model. A decision worker can route a question from the workflow
+  (`knowledge-recall.yaml`).
+- **Bridge between domains (3c.1).** A domain points at a node of another without copying it: `GraphPointer`,
+  `stint-kg://<namespace>/<base>/<node>?v=<version>`, parsed strictly (a refusal says why with a short code and never echoes the text;
+  no version, no pointer; not the claim check of a blob). The version is the node's last entry in the change log, so it moves when
+  the node changes or gains a document, and not for a reindexation. `knowledge-announce` reads that log and answers the pointers,
+  types and levels of what a document added — never a name, never a restricted node — which `knowledge-announce.yaml` emits as one
+  fact; `knowledge-reference`, in the listening domain, writes a `DomainReference` per node (the pointer and nothing the origin
+  says) and a `informs` relation from the anchors its own definition names, only for domains in its `OriginAllowList` (empty
+  accepts none). One batch per document of the origin: the same fact changes nothing, a later one replaces it, an earlier is stale.
+- **The catalog of entities (3c.3).** The same system has a different id in each area (`sys-checkout` in the product glossary, a
+  hash for the architecture anchor), and nothing said they were one. The catalog is a domain of its own — a base of `System`,
+  `Product` and `Team`, `internal`, never a person, loaded from a versioned glossary file (`CatalogSeed`, one batch per revision)
+  — and the areas keep **a pointer to it, never a copy**. `catalog-lookup` (served by the catalog) says which node a name is:
+  **exact** by name or alias after normalizing, inside the type, never by likeness (`NONE` has no candidates), and the answer is
+  the pointer and nothing the catalog says of the node. Who asks is the definition of the invitation, listed in `CatalogRequesters`;
+  a definition not listed answers as a catalog that knows nothing. An area runs `catalog-mentions` (its own `internal` nodes of the
+  catalog's types; what is above is only counted) → `catalog-lookup` → `catalog-link`, which writes a `DomainReference` and a
+  `denotes` relation from the local node, **without changing it and without merging**; the same call again writes nothing. When the
+  catalog does not answer, the author's workflow chooses (follow with a marker, or let the instance fail), as for resolving.
+  The areas' schemas stay as they are: what a link writes is named by the new `catalog-links@1.0.0`. So that the catalog sees
+  the systems of the meetings (which come out `confidential`), the **name of a glossary term the glossary resolved** keeps the
+  level of its type (`internal`) in a confidential meeting (3c.3b); what the meeting said — passages, relations, decisions —
+  does not change level.
+- **The ADR traceable to the product decisions (3c.4).** The fact `architecture-decisions-drafted` points at the draft of a
+  meeting's architecture decisions, each with the pointers of the product decisions that motivate it. `architecture-adr` resolves
+  those pointers (3c.2) and runs **one child per pair** (`architecture-conflict-check`, a `for` of 3a.8, three at a time): a
+  decision task says `conflicts` or `compatible`, and a person (`tech-rep`) reviews **every conflict and every unsure pair**; no
+  answer in the deadline is `conflicts`. With the origin down and `follow`, no pair is decided by a machine: all go to the person.
+  `write-adrs` writes one ADR per decision (a page in the `ARCHITECTURE` space, status `proposed` or `conflicting`) and, in the
+  graph (`architecture@1.1.0`), the `Decision` with `motivatedBy` the same reference the linking wrote. The ADR carries the pointer
+  and the label the origin publishes — **never the summary of the product decision**, which only the definition that checks
+  conflicts receives, through its own view (`Grant.view`, audited as `allowSensitive`).
+- **Compliance of the bridge (3c.5).** What a domain exposes is a **document**, `BridgeContract` (versioned, hashed): the
+  definitions that may resolve, the types and properties each sees through a view, and the ceiling (never above
+  `confidential`; a contract that lists `restricted`, an unknown type or property, a sensitive property without `allowSensitive`
+  or a consumer with no type does not load). It produces the `ResolutionPolicy`, and the audit of each resolution cites its
+  version and hash. The origin can be told, by a `ChannelAttestation`, whether its channel is authenticated — if not, it answers
+  nothing; authenticating the transport itself is the deployment's. `knowledge-write` and the publication now audit too, and
+  `AuditTrail` reads one execution of the scenario across the domains' logs. `docs/compliance/bridge-review.md` is the material
+  for the DPO and legal opinion, which is not in the repository.
+- **The Phase 3c milestone: product to architecture, end to end (3c.6).** `ScenarioRun` chains what 3a and 3b built with the
+  bridge: the product meetings that take decisions run `product-meeting`, their minutes are ingested (the extraction cites each
+  decision the answer key lists), announced and linked; the architecture meetings (`a-001` to `a-004`, text only) are drafted into
+  decisions that answer a product decision, and each runs `architecture-adr` — pointers resolved by the product area, the conflict
+  judged, a person on every conflict and on every pair the machine cannot settle (or that the origin could not answer), the ADR
+  published. One conflict, one compatible pair, one unsure and one with the origin down, each against the key of the corpus
+  (format v1.2, `kb.decisions` and `expected.drafts`). It runs in the process (`ScenarioRunTest`) and on floci
+  (`FlociScenarioIT`: DynamoDB, SQS, S3, one worker behind the SQS binding). `ScenarioReport` is the report — conflicts found,
+  missed and invented, the review rate, the entity-resolution quality, latency and cost per execution — with ids and numbers only;
+  the committed runs are `docs/sdd/evidence/3c.6-report.json` and `3c.6-report-floci.json`. **With fake models the numbers prove
+  the plumbing and the agreement with the key, not the quality of a model.** `registerResolve` now requires the origin to declare
+  its channel. Not wired: a run of this scenario with real models (the manual run of `ProductMeetingMain` covers the product
+  area only).
+- **Language of the base (3b.1, applied in 3c.6).** The base stores the language of the source — English for the meetings — with
+  `language` on every passage, no translation, and the embedder refuses a language it does not declare. Documentation of meetings
+  in Portuguese needs a multilingual embedder and is a later SDD.
+- **Resolving a pointer (3c.2).** The origin answers: `resolve-pointers` is a task like any other (an invitation through the
+  transport, with the engine's checkpoint, retry and timeout), served by the domain that holds the node, and **who asks is the
+  definition of the invitation, never a field of the input**. `ResolutionPolicy` grants a definition some bases, node types and a
+  ceiling (never above `confidential`; no grant, nothing), and a `PublishedView` — versioned, by type — says what a node shows:
+  the label and the listed properties, none that the schema marks sensitive unless the view says `allowSensitive`. A forged
+  pointer, a restricted node, an unknown one and a base not served all answer `DENIED`, the same; `REMOVED` only for what was
+  there, was not restricted, and is gone. The answer is status and a pointer to a blob of the class `resolved-view` (a day, the
+  platform's shortest; `ResolvedViews.discard` ends it at once): the content is never in the state of the asker, in its vector
+  or its graph. When the origin does not answer, the author's workflow chooses — follow with a marker, or let the instance fail.
+  `KnowledgeNodes` is the read-only port that gives a node's content (ceiling `confidential` at most).
+- **Key per area (3b.5b).** `EnvelopeBlobStore` wraps any `BlobStore`: every blob is encrypted with a data key of its own,
+  wrapped by the key of its *area* (`AreaKeys`: `InMemoryAreaKeys`, or `KmsAreaKeys` on AWS KMS). The fact
+  `area-erasure-requested` starts `area-key-destroy`, which destroys the area's key; from then on every copy of the area's blobs
+  (a replica, an old version, a backup) can no longer be read, and the bytes kept are the same. Irreversible, per area (a person
+  is still erased by `knowledge-erase`), and KMS deletes the key physically only after 7 to 30 days.
+- **Evaluation.** `corpus/kb/base.yaml` and the `kb:` sections of the synthetic corpus (121 mentions) are resolved in CI with no
+  model: no wrong merge, at least 95 % resolved right, at least 90 % of the expected duplicate candidates flagged.
 
 ## Honest MVP cuts (deliberate, documented)
 
