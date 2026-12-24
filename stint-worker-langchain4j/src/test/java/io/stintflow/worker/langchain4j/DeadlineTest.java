@@ -35,8 +35,8 @@ class DeadlineTest {
 
     static final Instant DEADLINE = Fakes.T0.plusSeconds(60);
 
-    private final InMemoryConversationStore store = new InMemoryConversationStore();
     private final Fakes.Clock clock = new Fakes.Clock();
+    private final InMemoryConversationStore store = new InMemoryConversationStore(clock);
 
     static TaskContext task(String taskId, String correlationId, int attempt, String text, Instant deadline) {
         return new TaskContext(taskId, "i-A", correlationId, attempt, Json.obj().put("text", text),
