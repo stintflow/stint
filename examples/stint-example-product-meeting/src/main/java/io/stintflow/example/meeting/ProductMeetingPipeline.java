@@ -275,6 +275,7 @@ public final class ProductMeetingPipeline implements AutoCloseable {
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
             snapshot = snapshot(id);
         }
+        FactsSettle.await(() -> channel.published().size(), Duration.ofMillis(100), Duration.ofSeconds(5));
         Duration total = Duration.between(started, Instant.now());
         JsonNode decision = null;
         if (snapshot.decisions() != null) {

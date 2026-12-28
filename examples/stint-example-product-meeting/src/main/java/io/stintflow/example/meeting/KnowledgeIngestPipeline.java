@@ -314,6 +314,7 @@ public final class KnowledgeIngestPipeline implements AutoCloseable {
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
             snapshot = state.load(id).toCompletableFuture().get(10, TimeUnit.SECONDS).orElseThrow();
         }
+        FactsSettle.await(() -> facts.published().size(), Duration.ofMillis(100), Duration.ofSeconds(5));
         return snapshot;
     }
 

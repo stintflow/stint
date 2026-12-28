@@ -169,8 +169,7 @@ public final class ScenarioRun {
 
     /** Ingests the published minutes, announces what the document added and links the architecture area to it; the pointers announced. */
     private static List<String> publishToTheBase(Env env, Meeting meeting) throws Exception {
-        CloudEvent minutes = env.channel().published().stream().filter(e -> e.getType().endsWith("minutes-published.v1"))
-                .filter(e -> meeting.id().equals(e.getSubject())).findFirst().orElseThrow();
+        CloudEvent minutes = awaitFact(env, "io.stintflow.examples.minutes-published.v1", meeting.id());
         int indexedBefore = count(env, INDEXED);
         runAndWait(env, "knowledge-ingest", minutes);
         CloudEvent indexed = awaitNew(env, INDEXED, indexedBefore);
