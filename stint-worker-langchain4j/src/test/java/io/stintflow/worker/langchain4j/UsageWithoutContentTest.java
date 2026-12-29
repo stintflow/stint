@@ -55,7 +55,7 @@ class UsageWithoutContentTest {
     private final RecordingTracer tracer = new RecordingTracer();
 
     private LangChain4jWorker.Builder worker(ScriptedModel model) {
-        return LangChain4jWorker.builder().chatModel(model).conversations(new InMemoryConversationStore()).clock(clock)
+        return LangChain4jWorker.builder().chatModel(model).conversations(new InMemoryConversationStore(clock)).clock(clock)
                 .tracer(tracer).usage((task, usage) -> {
                     usages.add(usage);
                     UsageSink.LOG.record(task, usage);
