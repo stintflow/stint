@@ -1,0 +1,48 @@
+# SDD 4.12 (draft), RF4: a drafted contract is never accepted without a human decision.
+document:
+  dsl: '1.0.0'
+  namespace: contracts
+  name: review-contract
+  version: '1.0.0'
+  metadata:
+    x-stint-policy:
+      review:
+        sources: [https://review-channel.example]
+schedule:
+  on:
+    one:
+      with: { type: io.stintflow.contracts.contract-drafted.v1 }
+do:
+  - meeting:
+      set: '${ .[0].data | {requestId: .requestId, contractRef: .contractRef, contentHash: .contentHash} }'
+      export: { as: '${ . }' }
+  - approve:
+      call: review
+      with:
+        kind: approval
+        role: tech-rep
+        material: '${ $context.contractRef }'
+        items: '${ ["contract"] }'
+        deadline: { hours: 48 }
+        remind: { hours: 40 }
+      onReject: rejected
+      export: { as: '${ $context + {verdict: .verdict} }' }
+      then: accepted
+  - accepted:
+      emit:
+        event:
+          with:
+            source: https://stintflow.io/contracts/review-contract
+            type: io.stintflow.contracts.contract-accepted.v1
+            subject: '${ $context.requestId }'
+            data: '${ {requestId: $context.requestId, contentHash: $context.contentHash} }'
+      then: end
+  - rejected:
+      emit:
+        event:
+          with:
+            source: https://stintflow.io/contracts/review-contract
+            type: io.stintflow.contracts.contract-rejected.v1
+            subject: '${ $context.requestId }'
+            data: '${ {requestId: $context.requestId, contentHash: $context.contentHash, reason: "rejected by the reviewer"} }'
+      then: end
