@@ -1,0 +1,1 @@
+{ "type": "object", "required": ["requestId", "description"], "properties": { "requestId": { "type": "string" }, "description": { "type": "string" }, "domain": { "type": "string" }, "basedOn": { "type": "string" } } }

@@ -1,0 +1,1 @@
+{ "type": "object", "required": ["requestId", "contentHash"], "properties": { "requestId": { "type": "string" }, "contentHash": { "type": "string" }, "reason": { "type": "string" } } }
