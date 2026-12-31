@@ -169,6 +169,12 @@ class FlociProductMeetingIT {
                         assertThat(run.reviewsAnswered().contains("choice")).isEqualTo(
                                 run.meeting().expected().review());
                     }
+                    // an instance is saved as ended a moment before its facts reach the channel
+                    long factsUntil = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+                    while (channel.published().stream().filter(e -> e.getType().endsWith("minutes-published.v1")).count() < 2
+                            && System.nanoTime() < factsUntil) {
+                        Thread.onSpinWait();
+                    }
                     assertThat(confluence.pages()).hasSize(2);
                     assertThat(channel.published()).filteredOn(e -> e.getType().endsWith("minutes-published.v1"))
                             .hasSize(2);

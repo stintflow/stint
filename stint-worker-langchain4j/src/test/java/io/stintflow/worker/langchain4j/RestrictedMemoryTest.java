@@ -64,9 +64,9 @@ class RestrictedMemoryTest {
         }
     }
 
-    private final InMemoryConversationStore store = new InMemoryConversationStore();
-    private final MapBlobs blobs = new MapBlobs();
     private final Fakes.Clock clock = new Fakes.Clock();
+    private final InMemoryConversationStore store = new InMemoryConversationStore(clock);
+    private final MapBlobs blobs = new MapBlobs();
 
     private static TaskContext task(String correlationId, Sensitivity level) {
         return new TaskContext("/do/0/ask", "i-R", correlationId, 1, Json.obj().put("text", MARKER),

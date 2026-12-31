@@ -1,0 +1,6 @@
+{
+  "tasks": {
+    "send-email": { "output": { "messageId": "msg-1" } },
+    "archive-record": { "output": { "archived": true } }
+  }
+}

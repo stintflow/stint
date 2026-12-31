@@ -1,0 +1,26 @@
+choreography: 1
+domain: reports
+version: 1.0.0
+publishes:
+  - type: io.stintflow.reports.report-sent.v1
+    producedBy: ['reports:send-report']
+  - type: io.stintflow.reports.email-sent.v1
+    schema: answer.json
+    producedBy: [ops-claw]
+consumes:
+  - type: io.stintflow.reports.report-sent.v1
+participants:
+  - {id: 'reports:send-report', kind: workflow}
+  - {id: 'archive:archive-report', kind: workflow}
+  - id: ops-claw
+    kind: resident
+    protocol: a2a
+    # Placeholder: the card of the agent that holds the human review (the Qlawkus fork, SDD S.19). Not verified.
+    card: http://127.0.0.1:8090/.well-known/agent-card.json
+    skill: review
+    consumes: io.stintflow.reports.report-sent.v1
+    produces: {type: io.stintflow.reports.email-sent.v1, schema: answer.json}
+    activation: resident
+    ceiling: internal
+    humanPoints:
+      - {id: delivery, on: delivery, timeout: PT10M, onTimeout: deny}

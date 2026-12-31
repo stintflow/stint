@@ -1,0 +1,116 @@
+choreography: 1
+domain: "examples"
+version: "0.1.0"
+publishes:
+- type: "io.stintflow.examples.adrs-published.v1"
+  producedBy:
+  - "examples:architecture-adr"
+- type: "io.stintflow.examples.minutes-published.v1"
+  producedBy:
+  - "examples:product-meeting"
+- type: "io.stintflow.examples.minutes-rejected.v1"
+  producedBy:
+  - "examples:product-meeting"
+- type: "io.stintflow.examples.redaction-doubt.v1"
+  producedBy:
+  - "examples:product-meeting"
+- type: "io.stintflow.knowledge.area-key-destroyed.v1"
+  producedBy:
+  - "examples:area-key-destroy"
+- type: "io.stintflow.knowledge.catalog-linked.v1"
+  producedBy:
+  - "examples:architecture-catalog-link"
+  - "examples:product-catalog-link"
+- type: "io.stintflow.knowledge.document-indexed.v1"
+  producedBy:
+  - "examples:knowledge-ingest"
+- type: "io.stintflow.knowledge.erasure-completed.v1"
+  producedBy:
+  - "examples:knowledge-erase"
+- type: "io.stintflow.knowledge.erasure-incomplete.v1"
+  producedBy:
+  - "examples:knowledge-erase"
+- type: "io.stintflow.knowledge.ingest-rejected.v1"
+  producedBy:
+  - "examples:knowledge-ingest"
+- type: "io.stintflow.knowledge.nodes-published.v1"
+  producedBy:
+  - "examples:knowledge-announce"
+- type: "io.stintflow.knowledge.pointers-resolved.v1"
+  producedBy:
+  - "examples:architecture-resolve"
+- type: "io.stintflow.knowledge.question-answered.v1"
+  producedBy:
+  - "examples:knowledge-recall"
+- type: "io.stintflow.knowledge.references-linked.v1"
+  producedBy:
+  - "examples:architecture-links"
+- type: "io.stintflow.knowledge.reindexed.v1"
+  producedBy:
+  - "examples:knowledge-reindex"
+consumes:
+- type: "io.stintflow.examples.architecture-decisions-drafted.v1"
+  from: "external"
+  consumedBy:
+  - "examples:architecture-adr"
+- type: "io.stintflow.examples.meeting-recorded.v1"
+  from: "external"
+  consumedBy:
+  - "examples:product-meeting"
+- type: "io.stintflow.examples.minutes-published.v1"
+  consumedBy:
+  - "examples:knowledge-ingest"
+- type: "io.stintflow.examples.question-asked.v1"
+  from: "external"
+  consumedBy:
+  - "examples:knowledge-recall"
+- type: "io.stintflow.knowledge.area-erasure-requested.v1"
+  from: "external"
+  consumedBy:
+  - "examples:area-key-destroy"
+- type: "io.stintflow.knowledge.document-indexed.v1"
+  consumedBy:
+  - "examples:knowledge-announce"
+  - "examples:product-catalog-link"
+- type: "io.stintflow.knowledge.embedding-changed.v1"
+  from: "external"
+  consumedBy:
+  - "examples:knowledge-reindex"
+- type: "io.stintflow.knowledge.erasure-requested.v1"
+  from: "external"
+  consumedBy:
+  - "examples:knowledge-erase"
+- type: "io.stintflow.knowledge.nodes-published.v1"
+  consumedBy:
+  - "examples:architecture-links"
+- type: "io.stintflow.knowledge.references-linked.v1"
+  consumedBy:
+  - "examples:architecture-catalog-link"
+  - "examples:architecture-resolve"
+participants:
+- id: "examples:architecture-adr"
+  kind: "workflow"
+- id: "examples:architecture-catalog-link"
+  kind: "workflow"
+- id: "examples:architecture-conflict-check"
+  kind: "workflow"
+- id: "examples:architecture-links"
+  kind: "workflow"
+- id: "examples:architecture-resolve"
+  kind: "workflow"
+- id: "examples:area-key-destroy"
+  kind: "workflow"
+- id: "examples:knowledge-announce"
+  kind: "workflow"
+- id: "examples:knowledge-erase"
+  kind: "workflow"
+- id: "examples:knowledge-ingest"
+  kind: "workflow"
+- id: "examples:knowledge-recall"
+  kind: "workflow"
+- id: "examples:knowledge-reindex"
+  kind: "workflow"
+- id: "examples:product-catalog-link"
+  kind: "workflow"
+- id: "examples:product-meeting"
+  kind: "workflow"

@@ -52,6 +52,11 @@
             <groupId>io.github.stintflow</groupId>
             <artifactId>stint-otel</artifactId>
         </dependency>
+        <!-- SDD 4.1, CA5: the CLI. -->
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-cli</artifactId>
+        </dependency>
         <!-- SDD 3a.3, CA3: the LLM worker module and its DynamoDB adapter, so the rules analyze them too. -->
         <dependency>
             <groupId>io.github.stintflow</groupId>
@@ -80,11 +85,35 @@
         </dependency>
         <dependency>
             <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-knowledge</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-worker-knowledge</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-knowledge-inspector</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
             <artifactId>stint-worker-transcription</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.stintflow</groupId>
             <artifactId>stint-worker-publishing</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-worker-agent</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-worker-agent-local</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.stintflow</groupId>
+            <artifactId>stint-a2a</artifactId>
         </dependency>
 
         <dependency>

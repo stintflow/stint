@@ -94,7 +94,8 @@ public class DynamoDbCorrectionLog implements CorrectionLog {
             Map<String, AttributeValue> start = null;
             do {
                 QueryResponse page = ddb.query(QueryRequest.builder().tableName(table)
-                        .keyConditionExpression("definition = :d")
+                        .keyConditionExpression("#definition = :d")
+                        .expressionAttributeNames(Map.of("#definition", "definition"))   // a DynamoDB reserved word
                         .expressionAttributeValues(Map.of(":d", s(definition.canonical())))
                         .scanIndexForward(true).exclusiveStartKey(start).build());
                 page.items().forEach(item -> corrections.add(correction(definition, item)));

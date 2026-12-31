@@ -1,0 +1,8 @@
+document:
+  dsl: '1.0.0'
+  namespace: corpus
+  name: bad
+  version: '1.0.0'
+do:
+  - boom:
+      frobnicate: {}

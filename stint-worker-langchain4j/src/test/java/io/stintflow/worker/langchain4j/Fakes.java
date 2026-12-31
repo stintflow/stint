@@ -43,6 +43,14 @@ final class Fakes {
     private Fakes() {
     }
 
+    /**
+     * A memory whose expiry is read against the fake clock's start, not the wall clock: the exchanges are written at {@link #T0}
+     * plus their retention, so against the real "now" they would all have expired once that date passed.
+     */
+    static io.stintflow.worker.langchain4j.memory.InMemoryConversationStore storeAtT0() {
+        return new io.stintflow.worker.langchain4j.memory.InMemoryConversationStore(InstantSource.fixed(T0));
+    }
+
     interface Summarizer {
         Summary summarize(@dev.langchain4j.service.UserMessage String text);
     }

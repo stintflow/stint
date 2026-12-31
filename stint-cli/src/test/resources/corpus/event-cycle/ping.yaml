@@ -1,0 +1,16 @@
+document:
+  dsl: '1.0.0'
+  namespace: corpus
+  name: ping
+  version: '1.0.0'
+schedule:
+  on:
+    one:
+      with: { type: io.corpus.ping.v1 }
+do:
+  - answer:
+      emit:
+        event:
+          with:
+            source: https://corpus.example
+            type: io.corpus.pong.v1

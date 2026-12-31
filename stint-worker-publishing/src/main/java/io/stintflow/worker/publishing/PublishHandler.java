@@ -36,15 +36,44 @@ public final class PublishHandler implements TaskHandler {
     private final PagePublisher publisher;
     private final BlobStore blobs;
     private final String allowedSpace;
+    private final io.stintflow.spi.AuditLog audit;
+    private final java.time.InstantSource clock;
 
     /** @param allowedSpace the one space this worker may publish to ({@code stint.publishing.space}) */
     public PublishHandler(PagePublisher publisher, BlobStore blobs, String allowedSpace) {
+        this(publisher, blobs, allowedSpace, null, java.time.InstantSource.system());
+    }
+
+    /** As above, and each page published is recorded in {@code audit} (SDD 3c.5, 4.4): the space, the id, whether it was created; no text. */
+    public PublishHandler(PagePublisher publisher, BlobStore blobs, String allowedSpace, io.stintflow.spi.AuditLog audit,
+            java.time.InstantSource clock) {
+        this.audit = audit == null ? io.stintflow.spi.AuditLog.NONE : audit;
+        this.clock = clock;
         this.publisher = Objects.requireNonNull(publisher, "publisher");
         this.blobs = Objects.requireNonNull(blobs, "blobs");
         if (allowedSpace == null || allowedSpace.isBlank()) {
             throw new IllegalArgumentException("One allowed space is required");
         }
         this.allowedSpace = allowedSpace;
+    }
+
+    /**
+     * SDD 4.5, RF3: the allowed space is the contract's {@code scopes.<task>.space}, not the worker's configuration.
+     * A contract that cannot be read, or has no such scope, refuses to build the handler (fail closed).
+     */
+    public static PublishHandler fromContract(PagePublisher publisher, BlobStore blobs, java.nio.file.Path contract,
+            String task) {
+        JsonNode space;
+        try {
+            space = new com.fasterxml.jackson.dataformat.yaml.YAMLMapper().readTree(java.nio.file.Files.readAllBytes(contract))
+                    .path("scopes").path(task).path("space");
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("The contract " + contract + " cannot be read: " + e.getMessage(), e);
+        }
+        if (!space.isTextual() || space.asText().isBlank()) {
+            throw new IllegalArgumentException("The contract " + contract + " has no scopes." + task + ".space");
+        }
+        return new PublishHandler(publisher, blobs, space.asText());
     }
 
     @Override
@@ -82,6 +111,9 @@ public final class PublishHandler implements TaskHandler {
                     StorageFormat.fromMarkdown(new String(bytes, StandardCharsets.UTF_8)), labels, ctx.sensitivity()));
             LOG.info("Task {} of instance {}: page {} in space {} ({})", ctx.taskId(), ctx.instanceId(), page.id(),
                     space, page.created() ? "created" : "already published");
+            audit.append(new io.stintflow.spi.AuditLog.AuditRecord(ctx.instanceId(), ctx.chainId(), clock.instant(), "publish",
+                    ctx.taskId(), ctx.sensitivity(), "publish-page", page.created() ? "created" : "unchanged",
+                    java.util.Map.of("space", space, "page", page.id()))).toCompletableFuture().join();
             ObjectNode out = Json.obj();
             out.put("id", page.id());
             out.put("url", page.url().toString());

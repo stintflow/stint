@@ -15,9 +15,9 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
  * token stream a second time, independently of the compiler's {@code JsonNode} tree, tracking the
  * same pointer path the compiler builds.
  */
-final class YamlLocationIndex {
+public final class YamlLocationIndex {
 
-    static final YamlLocationIndex EMPTY = new YamlLocationIndex(Map.of());
+    public static final YamlLocationIndex EMPTY = new YamlLocationIndex(Map.of());
 
     private final Map<String, JsonLocation> byPointer;
 
@@ -25,7 +25,7 @@ final class YamlLocationIndex {
         this.byPointer = byPointer;
     }
 
-    static YamlLocationIndex build(byte[] yamlBytes) throws IOException {
+    public static YamlLocationIndex build(byte[] yamlBytes) throws IOException {
         Map<String, JsonLocation> byPointer = new HashMap<>();
         try (YAMLParser parser = (YAMLParser) new YAMLFactory().createParser(yamlBytes)) {
             if (parser.nextToken() != null) {
@@ -35,9 +35,16 @@ final class YamlLocationIndex {
         return new YamlLocationIndex(byPointer);
     }
 
-    Integer lineOf(String pointer) {
+    /** The 1-based line of the value at {@code pointer}, or {@code null} when the document has none. */
+    public Integer lineOf(String pointer) {
         JsonLocation loc = byPointer.get(pointer);
         return loc == null ? null : loc.getLineNr();
+    }
+
+    /** The 1-based column of the value at {@code pointer}, or {@code null} (SDD 4.1: diagnostics carry it). */
+    public Integer columnOf(String pointer) {
+        JsonLocation loc = byPointer.get(pointer);
+        return loc == null ? null : loc.getColumnNr();
     }
 
     private static void indexValue(YAMLParser p, String pointer, Map<String, JsonLocation> out) throws IOException {
