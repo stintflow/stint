@@ -1,0 +1,35 @@
+# SDD 4.12 (draft): the contract of the contract-authoring plugin.
+# Nothing here cites the host (Hermes, Qlawkus or a CLI): the host is chosen by configuration (RF8).
+# Not yet checked with `stint lint` / `stint contract verify` (waiting for approval to run them).
+choreography: 1
+domain: contracts
+version: 0.1.0
+publishes:
+  - type: io.stintflow.contracts.contract-requested.v1
+    schema: contract-requested.json
+    producedBy: ['contracts:request-contract']
+  - type: io.stintflow.contracts.contract-drafted.v1
+    schema: contract-drafted.json
+    producedBy: [contract-author]
+  - type: io.stintflow.contracts.contract-accepted.v1
+    schema: contract-decision.json
+    producedBy: ['contracts:review-contract']
+  - type: io.stintflow.contracts.contract-rejected.v1
+    schema: contract-decision.json
+    producedBy: ['contracts:review-contract']
+consumes:
+  - type: io.stintflow.contracts.contract-requested.v1
+  - type: io.stintflow.contracts.contract-drafted.v1
+participants:
+  - {id: 'contracts:request-contract', kind: workflow}
+  - {id: 'contracts:review-contract', kind: workflow}
+  - id: contract-author
+    kind: resident
+    protocol: a2a
+    # Placeholder: the card of the host that drafts contracts. Not verified.
+    card: http://127.0.0.1:9900/.well-known/agent-card.json
+    skill: draft-contract
+    consumes: io.stintflow.contracts.contract-requested.v1
+    produces: {type: io.stintflow.contracts.contract-drafted.v1, schema: contract-drafted.json}
+    activation: resident
+    ceiling: internal

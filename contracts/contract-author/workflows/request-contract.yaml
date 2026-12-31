@@ -1,0 +1,19 @@
+# SDD 4.12 (draft): states what a contract should cover; the fact starts the author participant.
+# The request carries no sensitive data (the author's ceiling is 'internal').
+document:
+  dsl: '1.0.0'
+  namespace: contracts
+  name: request-contract
+  version: '1.0.0'
+do:
+  - prepare:
+      set: '${ if ($workflow.input | type) == "object" then $workflow.input else {requestId: "unset", description: ""} end }'
+      export: { as: '${ . }' }
+  - requested:
+      emit:
+        event:
+          with:
+            source: https://stintflow.io/contracts/request-contract
+            type: io.stintflow.contracts.contract-requested.v1
+            subject: '${ $context.requestId }'
+            data: '${ {requestId: $context.requestId, description: $context.description, domain: $context.domain} }'

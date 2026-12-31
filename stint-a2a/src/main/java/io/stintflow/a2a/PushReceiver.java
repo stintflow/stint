@@ -33,6 +33,26 @@ public final class PushReceiver {
         waiting.remove(taskId);
     }
 
+    /**
+     * A push signed with HMAC-SHA256 instead of carrying the token of the task: it is taken only for a task someone waits for,
+     * with a signature that matches the raw body under {@code secret}, once.
+     */
+    public Status receiveSigned(String secret, String signatureHex, byte[] rawBody, JsonNode body) {
+        JsonNode task = body.has("task") ? body.get("task") : body;
+        Waiting pending = waiting.get(task.path("id").asText());
+        if (pending == null) {
+            return Status.UNKNOWN_TASK;
+        }
+        if (!HmacPushSignature.verify(secret, rawBody, signatureHex)) {
+            return Status.UNAUTHORIZED;
+        }
+        if (!waiting.remove(task.path("id").asText(), pending)) {
+            return Status.UNKNOWN_TASK;
+        }
+        pending.future().complete(RemoteTask.from(task));
+        return Status.ACCEPTED;
+    }
+
     /** @param bearer the token the peer presented; @param body the pushed task */
     public Status receive(String bearer, JsonNode body) {
         JsonNode task = body.has("task") ? body.get("task") : body;

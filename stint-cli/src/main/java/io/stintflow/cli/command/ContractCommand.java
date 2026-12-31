@@ -22,7 +22,7 @@ import picocli.CommandLine.Spec;
 
 @Command(name = "contract", mixinStandardHelpOptions = true, description = "The domain's choreography contract.",
         subcommands = {ContractCommand.Extract.class, ContractVerifyCommand.class, ContractDiffCommand.class,
-                ContractHashCommand.class, ContractTestCommand.class})
+                ContractHashCommand.class, ContractTestCommand.class, ContractDraftCheckCommand.class})
 public final class ContractCommand implements Runnable {
 
     @Spec
