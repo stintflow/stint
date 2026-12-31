@@ -429,6 +429,15 @@ class ArchitectureTest {
                     "io.stintflow.worker..")
             .should().dependOnClassesThat().resideInAnyPackage("io.opentelemetry..");
 
+    /**
+     * SDD 4.12, CA8: the contract-authoring plugin is host-agnostic (RF8). No module of the engine, the workers or the CLI
+     * depends on the Hermes Agent, or on any package named after it: a host is chosen by configuration, never by code.
+     */
+    @ArchTest
+    static final ArchRule no_module_depends_on_the_hermes_agent = noClasses()
+            .that().resideInAnyPackage("io.stintflow..")
+            .should().dependOnClassesThat().resideInAnyPackage("..hermes..", "com.nousresearch..", "ai.nousresearch..");
+
     /** SDD 1.4, RNF2 — migrated here from stint-dsl's own ArchitectureTest. */
     @ArchTest
     static final ArchRule core_never_depends_on_dsl = noClasses()
